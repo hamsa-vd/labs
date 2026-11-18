@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Lets Siri hear "Water" as this app, so "Record Water" still works. -->
+	<key>INAlternativeAppNames</key>
+	<array>
+		<dict>
+			<key>INAlternativeAppName</key>
+			<string>Water</string>
+		</dict>
+		<dict>
+			<key>INAlternativeAppName</key>
+			<string>my water</string>
+		</dict>
+	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>com.hamsa.gulp.refresh</string>
+	</array>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+	</array>
+	<!-- Only standard HTTPS: exempt from export documentation. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>GulpAPIHost</key>
+	<string>$(GULP_API_HOST)</string>
+	<key>GulpAPIToken</key>
+	<string>$(GULP_API_TOKEN)</string>
+</dict>
+</plist>

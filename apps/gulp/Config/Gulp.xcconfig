@@ -1,0 +1,6 @@
+// Gulp server (Cloudflare Worker) settings.
+// Real values live in Secrets.xcconfig (gitignored). See Secrets.example.xcconfig.
+GULP_API_HOST = gulp.the-dev.uk
+GULP_API_TOKEN =
+
+#include? "Secrets.xcconfig"

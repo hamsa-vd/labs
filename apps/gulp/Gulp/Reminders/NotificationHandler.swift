@@ -1,0 +1,82 @@
+import UIKit
+import UserNotifications
+
+/// Where a tapped reminder wants to take the user.
+@MainActor
+@Observable
+final class AppRouter {
+    static let shared = AppRouter()
+    /// When set, the home screen presents the "how much did you drink?" sheet.
+    var logRequest: LogRequest?
+
+    struct LogRequest: Identifiable, Equatable {
+        let id = UUID()
+        let suggestedML: Int
+    }
+}
+
+final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    func application(
+        _ application: UIApplication,
+        didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
+        // Must be set before launch finishes so background action taps are delivered.
+        UNUserNotificationCenter.current().delegate = self
+        Task { @MainActor in ReminderScheduler.shared.registerCategories() }
+        return true
+    }
+
+    /// Show reminders as banners even while the app is open.
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification
+    ) async -> UNNotificationPresentationOptions {
+        [.banner, .sound, .list]
+    }
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse
+    ) async {
+        let info = response.notification.request.content.userInfo
+        let suggested = (info[ReminderScheduler.amountKey] as? Int) ?? 250
+        let action = response.actionIdentifier
+        let typed = (response as? UNTextInputNotificationResponse)?.userText
+
+        await MainActor.run {
+            let store = WaterStore.shared
+            switch action {
+            case ReminderScheduler.markDoneAction:
+                store.log(suggested, source: .reminder)
+
+            case ReminderScheduler.typeAmountAction:
+                if let ml = Self.parseAmount(typed ?? "") {
+                    store.log(ml, source: .reminder)
+                } else {
+                    // Couldn't read it — make sure they still get to log something.
+                    ReminderScheduler.shared.snooze(minutes: 5, suggestedML: suggested)
+                }
+
+            case ReminderScheduler.snoozeAction:
+                ReminderScheduler.shared.snooze(suggestedML: suggested)
+
+            case UNNotificationDismissActionIdentifier:
+                break
+
+            default:
+                // Tapped the banner itself, or "Open app".
+                AppRouter.shared.logRequest = .init(suggestedML: suggested)
+            }
+        }
+    }
+
+    /// Accepts "350", "350ml", "0.5l", "1.5 L", "1 litre".
+    nonisolated static func parseAmount(_ text: String) -> Int? {
+        let lower = text.lowercased().replacingOccurrences(of: ",", with: ".")
+        let digits = lower.filter { $0.isNumber || $0 == "." }
+        guard let value = Double(digits), value > 0 else { return nil }
+        let isLiters = lower.contains("l") && !lower.contains("ml")
+        let ml = isLiters || value < 10 ? value * 1000 : value
+        return ml <= 5000 ? Int(ml.rounded()) : nil
+    }
+}

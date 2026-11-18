@@ -1,0 +1,47 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "gulp",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "account_id": "2cc430b8f3c86736ad0cb7146412612d",
+
+  // gulp.the-dev.uk — Cloudflare creates the DNS record and certificate.
+  "routes": [{ "pattern": "gulp.the-dev.uk", "custom_domain": true }],
+  "workers_dev": false,
+
+  // Static site (landing, privacy, support). /api/* runs the Worker code first.
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"],
+    "not_found_handling": "404-page"
+  },
+
+  // Workers AI. Free: 10,000 neurons a day.
+  "ai": { "binding": "AI" },
+
+  // Today's neuron count, so the Worker stops before the free allocation runs out.
+  // Created with `npx wrangler kv namespace create gulp-usage`.
+  "kv_namespaces": [{ "binding": "USAGE", "id": "df63ea0be86643de9489795ac26a3515" }],
+
+  "vars": {
+    // Google's open Gemma 4 model, run by Cloudflare. Cheap and supports JSON schemas.
+    "AI_MODEL": "@cf/google/gemma-4-26b-a4b-it",
+    // Neurons per million tokens for AI_MODEL ($0.10 / $0.30 per M at $0.011 per 1,000 neurons).
+    // Update both if you change the model: `npx wrangler ai models list`.
+    "NEURONS_PER_M_INPUT": "9091",
+    "NEURONS_PER_M_OUTPUT": "27273",
+    // Stop for the day here, under the 10,000 free neurons, so Workers AI never bills.
+    "DAILY_NEURON_CAP": "9000"
+  },
+
+  // At most 20 AI requests a minute across all users.
+  "ratelimits": [
+    { "name": "LIMITER", "namespace_id": "4207", "simple": { "limit": 20, "period": 60 } }
+  ],
+
+  "observability": { "enabled": true }
+
+  // Secret (set with `npx wrangler secret put APP_TOKEN`, never committed):
+  //   APP_TOKEN — random string; must match GULP_API_TOKEN in Config/Secrets.xcconfig
+}

@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gulp — your cheerful water buddy</title>
+  <meta name="description" content="Gulp is an iPhone app that makes drinking water fun: a little droplet that fills up as you drink, Siri logging, smart reminders and more.">
+  <link rel="icon" href="/favicon.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <main>
+    <section class="hero">
+      <svg class="mascot" viewBox="0 0 200 250" role="img" aria-label="Gulp, a smiling water droplet">
+        <defs>
+          <linearGradient id="water" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#5cd1fa"/>
+            <stop offset="1" stop-color="#1a78f2"/>
+          </linearGradient>
+          <clipPath id="drop"><path d="M100 0 C116 38 200 92 200 150 A100 100 0 0 1 0 150 C0 92 84 38 100 0 Z"/></clipPath>
+        </defs>
+        <path class="glass" d="M100 0 C116 38 200 92 200 150 A100 100 0 0 1 0 150 C0 92 84 38 100 0 Z"/>
+        <g clip-path="url(#drop)">
+          <path class="wave back" d="M-200 120 Q-150 105 -100 120 T0 120 T100 120 T200 120 T300 120 V260 H-200 Z"/>
+          <path class="wave front" fill="url(#water)" d="M-200 125 Q-150 140 -100 125 T0 125 T100 125 T200 125 T300 125 V260 H-200 Z"/>
+          <circle class="bubble b1" cx="70" cy="230" r="5"/>
+          <circle class="bubble b2" cx="130" cy="235" r="3.5"/>
+          <circle class="bubble b3" cx="105" cy="240" r="4"/>
+        </g>
+        <path d="M100 0 C116 38 200 92 200 150 A100 100 0 0 1 0 150 C0 92 84 38 100 0 Z" fill="none" stroke="#1a78f2" stroke-opacity=".55" stroke-width="4"/>
+        <rect x="38" y="95" width="13" height="40" rx="6.5" fill="#fff" opacity=".8" transform="rotate(28 44 115)"/>
+        <g class="face">
+          <ellipse cx="80" cy="160" rx="7" ry="10" fill="#0d4599"/>
+          <ellipse cx="120" cy="160" rx="7" ry="10" fill="#0d4599"/>
+          <circle cx="82" cy="156" r="2.6" fill="#fff"/>
+          <circle cx="122" cy="156" r="2.6" fill="#fff"/>
+          <ellipse cx="66" cy="178" rx="10" ry="5.5" fill="#ff8c9e" opacity=".6"/>
+          <ellipse cx="134" cy="178" rx="10" ry="5.5" fill="#ff8c9e" opacity=".6"/>
+          <path d="M86 180 Q100 194 114 180" fill="none" stroke="#0d4599" stroke-width="5" stroke-linecap="round"/>
+        </g>
+      </svg>
+      <h1>Gulp</h1>
+      <p class="tagline">Your cheerful little water buddy.<br>Drink water, watch Gulp fill up and smile.</p>
+      <p class="badge">iPhone &amp; Apple Watch app · Gulp lives in the app, not on the web</p>
+    </section>
+
+    <section class="features" aria-label="Features">
+      <article>
+        <span class="icon">🎙️</span>
+        <h2>“Hey Siri, Record Water”</h2>
+        <p>Log a drink hands-free. The default is 1 litre, and you can change it.</p>
+      </article>
+      <article>
+        <span class="icon">🎯</span>
+        <h2>A goal that fits you</h2>
+        <p>Worked out from your height, weight, age and activity. It goes up on hot days and after workouts.</p>
+      </article>
+      <article>
+        <span class="icon">🔔</span>
+        <h2>Smart reminders</h2>
+        <p>Each one says exactly how much to drink. Tap “Done” right in the notification. Gulp stays quiet just after you drink and goes easy before bed.</p>
+      </article>
+      <article>
+        <span class="icon">✨</span>
+        <h2>Never boring</h2>
+        <p>Fresh, playful reminder lines every day, plus waves, bubbles, a daily streak and confetti when you hit your goal.</p>
+      </article>
+      <article>
+        <span class="icon">❤️</span>
+        <h2>Apple Health</h2>
+        <p>Every drink is saved to Health. Your workouts raise the goal automatically.</p>
+      </article>
+      <article>
+        <span class="icon">⌚</span>
+        <h2>Widgets &amp; Watch</h2>
+        <p>Add a glass from your Home Screen or your wrist with one tap.</p>
+      </article>
+    </section>
+  </main>
+
+  <footer>
+    <a href="/privacy">Privacy</a>
+    <span>·</span>
+    <a href="/support">Support</a>
+    <span>·</span>
+    <span>Made in London by the-dev.uk</span>
+  </footer>
+</body>
+</html>

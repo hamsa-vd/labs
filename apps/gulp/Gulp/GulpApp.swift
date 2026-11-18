@@ -1,0 +1,129 @@
+import BackgroundTasks
+import SwiftUI
+
+@main
+struct GulpApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        AppServices.start()
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            RootView()
+                .environment(WaterStore.shared)
+                .environment(AppRouter.shared)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            case .active: AppServices.becameActive()
+            case .background: AppServices.scheduleBackgroundRefresh()
+            default: break
+            }
+        }
+        .backgroundTask(.appRefresh(AppServices.refreshTaskID)) {
+            await AppServices.backgroundRefresh()
+        }
+    }
+}
+
+struct RootView: View {
+    @Environment(WaterStore.self) private var store
+
+    var body: some View {
+        if store.settings.hasOnboarded {
+            HomeView()
+        } else {
+            OnboardingView()
+        }
+    }
+}
+
+/// Wires the store's changes to the side effects that live in the app:
+/// reminders, Apple Health, the Watch and live goal boosts.
+@MainActor
+enum AppServices {
+    static let refreshTaskID = "com.hamsa.gulp.refresh"
+
+    static func start() {
+        let store = WaterStore.shared
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-seedDemoData") { seedDemoData(store) }
+        #endif
+        store.onChange = { change in handle(change) }
+        PhoneSync.shared.start()
+    }
+
+    #if DEBUG
+    /// A believable week for App Store screenshots: `-seedDemoData` launch argument, Debug only.
+    private static func seedDemoData(_ store: WaterStore) {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: .now)
+        for entry in store.entries { store.delete(entry) }
+        store.settings.profile = UserProfile()
+        store.settings.manualGoalML = 2600
+        store.settings.hasOnboarded = true
+        // Past six days: goal hit on most of them, so there's a streak.
+        let pastTotals = [2300, 2700, 2900, 2650, 3100, 2800]
+        for (i, total) in pastTotals.enumerated() {
+            guard let day = cal.date(byAdding: .day, value: -(6 - i), to: today) else { continue }
+            var left = total
+            for (hour, ml) in [(8, 500), (11, 750), (14, 500), (17, 750), (20, 500), (21, 500)] where left > 0 {
+                let amount = min(ml, left)
+                store.log(amount, source: .app, at: cal.date(bySettingHour: hour, minute: 10, second: 0, of: day)!)
+                left -= amount
+            }
+        }
+        // Today: on the way, mascot happy but not full.
+        for (hour, ml, source) in [(8, 500, DrinkEntry.Source.siri), (10, 250, .widget), (12, 750, .reminder)] {
+            store.log(ml, source: source, at: cal.date(bySettingHour: hour, minute: 5, second: 0, of: today)!)
+        }
+    }
+    #endif
+
+    static func handle(_ change: WaterStore.Change) {
+        let store = WaterStore.shared
+        if store.settings.healthSync {
+            switch change {
+            case .logged(let e), .updated(let e): Task { await HealthService.shared.save(e) }
+            case .deleted(let e): Task { await HealthService.shared.delete(e) }
+            case .settings, .boost: break
+            }
+        }
+        ReminderScheduler.shared.reschedule(store: store)
+        PhoneSync.shared.push(store: store)
+        if case .logged = change {
+            Task { await AIReminderCopy.refreshIfNeeded(store: store) }
+        }
+    }
+
+    static func becameActive() {
+        let store = WaterStore.shared
+        store.reload() // the widget may have logged drinks
+        ReminderScheduler.shared.reschedule(store: store)
+        PhoneSync.shared.push(store: store)
+        Task {
+            if store.settings.healthSync { await HealthService.shared.syncPending(store.todayEntries) }
+            await BoostService.refresh(store: store, allowPrompts: true)
+            await AIReminderCopy.refreshIfNeeded(store: store)
+        }
+    }
+
+    static func backgroundRefresh() async {
+        let store = WaterStore.shared
+        store.reload()
+        if store.settings.healthSync { await HealthService.shared.syncPending(store.todayEntries) }
+        await BoostService.refresh(store: store, allowPrompts: false)
+        await AIReminderCopy.refreshIfNeeded(store: store)
+        await ReminderScheduler.shared.rebuildNow(store: store)
+        scheduleBackgroundRefresh()
+    }
+
+    static func scheduleBackgroundRefresh() {
+        let request = BGAppRefreshTaskRequest(identifier: refreshTaskID)
+        request.earliestBeginDate = Date.now.addingTimeInterval(2 * 3600)
+        try? BGTaskScheduler.shared.submit(request)
+    }
+}

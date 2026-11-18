@@ -19,7 +19,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>CFBundleExecutable</key><string>hava-timer</string>
-  <key>CFBundleIdentifier</key><string>local.hava-timer</string>
+  <key>CFBundleIdentifier</key><string>com.hamsa.hava-timer</string>
   <key>CFBundleName</key><string>hava timer</string>
   <key>CFBundleDisplayName</key><string>hava timer</string>
   <key>CFBundlePackageType</key><string>APPL</string>
@@ -28,11 +28,11 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSUIElement</key><true/>
   <key>CFBundleURLTypes</key><array><dict>
-    <key>CFBundleURLName</key><string>local.hava-timer.start</string>
+    <key>CFBundleURLName</key><string>com.hamsa.hava-timer.start</string>
     <key>CFBundleURLSchemes</key><array><string>hava-timer</string></array>
   </dict></array>
   <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
-codesign --force --sign - "$APP"
+codesign --force --sign "${SIGN_IDENTITY:--}" "$APP"
 echo "Built $APP"
