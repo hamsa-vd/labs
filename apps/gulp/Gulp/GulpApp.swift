@@ -34,7 +34,7 @@ struct RootView: View {
 
     var body: some View {
         if store.settings.hasOnboarded {
-            HomeView()
+            MainTabs()
         } else {
             OnboardingView()
         }
@@ -74,6 +74,19 @@ enum AppServices {
                 let amount = min(ml, left)
                 store.log(amount, source: .app, at: cal.date(bySettingHour: hour, minute: 10, second: 0, of: day)!)
                 left -= amount
+            }
+        }
+        // With `-seedDemoYear` too: about ten months more, for History's Month and Year charts.
+        if ProcessInfo.processInfo.arguments.contains("-seedDemoYear") {
+            for offset in 7...300 {
+                guard let day = cal.date(byAdding: .day, value: -offset, to: today) else { continue }
+                // Changes from day to day, and a little month to month, without being random.
+                let total = 1700 + (offset * 37 % 13) * 100 + (offset % 60 < 30 ? 300 : 0)
+                let drinks = [(8, 0.25), (12, 0.3), (16, 0.25), (20, 0.2)].map { hour, share in
+                    DrinkEntry(id: UUID(), date: cal.date(bySettingHour: hour, minute: 15, second: 0, of: day)!,
+                               amountML: Int(Double(total) * share), source: .app)
+                }
+                store.replaceEntries(on: day, with: drinks)
             }
         }
         // Today: on the way, mascot happy but not full.

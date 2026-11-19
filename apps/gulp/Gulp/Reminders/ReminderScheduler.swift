@@ -81,6 +81,18 @@ final class ReminderScheduler {
         return Double(store.dailyGoalML) * fraction
     }
 
+    /// The next reminder today and roughly how much it will suggest, for the Today screen.
+    /// Nil when reminders are off, the goal is met, or no reminder is left today.
+    static func nextToday(store: WaterStore, now: Date = .now) -> (date: Date, amountML: Int)? {
+        let r = store.settings.reminders
+        guard r.enabled, store.remainingToday > 0 else { return nil }
+        let cal = Calendar.current
+        let upcoming = slots(for: r, on: cal.startOfDay(for: now), calendar: cal)
+            .filter { $0 > now.addingTimeInterval(60) }
+        guard let first = upcoming.first else { return nil }
+        return (first, roundUp(Double(store.remainingToday) / Double(upcoming.count)))
+    }
+
     // MARK: Build
 
     private struct Slot {

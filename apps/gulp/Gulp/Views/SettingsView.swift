@@ -2,108 +2,163 @@ import AppIntents
 import SwiftUI
 import UserNotifications
 
+/// The Settings tab: a short overview, with the details one tap away.
 struct SettingsView: View {
     @Environment(WaterStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.openURL) private var openURL
     @State private var notificationStatus: UNAuthorizationStatus = .notDetermined
-    @State private var refreshingAI = false
     @State private var aiStatus = ""
     @State private var askingAIConsent = false
+    @State private var refreshingAI = false
 
     var body: some View {
+        @Bindable var store = store
         NavigationStack {
-            Form {
-                siriSection
-                goalSection
-                extrasSection
-                remindersSection
-                aiSection
-                quickAddSection
-                aboutSection
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Settings")
+                        .font(.display(34, .black))
+                        .tracking(-0.5)
+                        .foregroundStyle(Theme.ink)
+                        .padding(.top, 10)
+
+                    SiriCard(defaultML: store.settings.siriDefaultML)
+                        .padding(.top, 16)
+
+                    group("Daily goal", foot: goalFoot) {
+                        navRow("Goal", value: goalValue) { GoalSettings() }
+                        divider
+                        navRow("About you", value: store.settings.profile == nil ? "Not set" : profileSummary) {
+                            AboutYouSettings()
+                        }
+                    }
+
+                    group("Reminders", foot: "Each reminder says how much to drink. Smart timing skips one if you drank in the last 45 min.") {
+                        if notificationStatus == .denied {
+                            Link(destination: URL(string: UIApplication.openNotificationSettingsURLString)!) {
+                                Label("Notifications are off. Turn them on in Settings.", systemImage: "exclamationmark.triangle.fill")
+                                    .font(.text(15, .medium))
+                                    .foregroundStyle(Theme.behind)
+                                    .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                                    .padding(.horizontal, 16)
+                            }
+                            divider
+                        }
+                        navRow("Schedule", value: scheduleValue) {
+                            ScheduleSettings(notificationStatus: $notificationStatus)
+                        }
+                        divider
+                        toggleRow("Smart timing", sub: "Skips, catches up, eases off before bed",
+                                  isOn: $store.settings.reminders.smart)
+                            .disabled(!store.settings.reminders.enabled)
+                    }
+
+                    group("Logging", foot: "Quick-add amounts also appear on widgets and Apple Watch.") {
+                        navRow("Quick-add amounts", value: store.settings.quickAddOptions.map(String.init).joined(separator: " · ")) {
+                            QuickAddSettings()
+                        }
+                        divider
+                        navRow("“Record water” amount", value: Volume.format(store.settings.siriDefaultML)) {
+                            SiriAmountSettings()
+                        }
+                    }
+
+                    group("Adjust my goal", foot: "Uses rough location (about 1 km) and Apple Weather. Health data never leaves your iPhone.") {
+                        toggleRow("Hot days", sub: "Up to +750 ml when it feels 26 °C or more", isOn: Binding(
+                            get: { store.settings.weatherBoost },
+                            set: { on in
+                                store.settings.weatherBoost = on
+                                Task { await BoostService.refresh(store: store, allowPrompts: true, force: true) }
+                            }
+                        ))
+                        divider
+                        toggleRow("Apple Health",
+                                  sub: HealthService.shared.isAvailable ? "Save drinks, add water for workouts" : "Not available on this device",
+                                  isOn: Binding(
+                                    get: { store.settings.healthSync },
+                                    set: { on in
+                                        store.settings.healthSync = on
+                                        guard on else { return }
+                                        Task {
+                                            _ = await HealthService.shared.requestAuthorization()
+                                            await HealthService.shared.syncPending(store.todayEntries)
+                                            await BoostService.refresh(store: store, allowPrompts: true, force: true)
+                                        }
+                                    }
+                                  ))
+                            .disabled(!HealthService.shared.isAvailable)
+                    }
+
+                    group("Gulp AI", foot: GulpServer.isConfigured
+                          ? "Sends only progress, goal, streak and reminder times. Never your name, body details, location or Health data."
+                          : "This build isn’t connected to the Gulp server, so reminders use Gulp’s built-in messages.") {
+                        toggleRow("AI-written reminders", sub: aiSub, isOn: Binding(
+                            get: { store.settings.reminders.aiMessages },
+                            set: { on in
+                                // Turning it on always asks first; turning it off is immediate.
+                                if on { askingAIConsent = true } else { store.settings.reminders.aiMessages = false }
+                            }
+                        ))
+                        .disabled(!GulpServer.isConfigured)
+                        if store.settings.reminders.aiMessages, GulpServer.isConfigured {
+                            divider
+                            Button(action: rewriteAI) {
+                                HStack {
+                                    Text("Write new messages now")
+                                        .font(.text(16, .medium))
+                                        .foregroundStyle(Theme.primary)
+                                    Spacer()
+                                    if refreshingAI { ProgressView() }
+                                }
+                                .padding(.horizontal, 16)
+                                .frame(minHeight: 56)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(RowPressStyle())
+                            .disabled(refreshingAI)
+                        }
+                    }
+
+                    group("About", foot: "Gulp \(appVersion)") {
+                        linkRow("Website", value: GulpServer.websiteURL.host() ?? "", url: GulpServer.websiteURL)
+                        divider
+                        linkRow("Privacy", value: "", url: GulpServer.websiteURL.appending(path: "privacy"))
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 28)
             }
-            .scrollContentBackground(.hidden)
-            .background(Theme.sky.ignoresSafeArea())
-            .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
-            }
+            .scrollIndicators(.hidden)
+            .background(Theme.bg.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
+            .tint(Theme.primary)
             .task {
                 notificationStatus = await ReminderScheduler.shared.authorizationStatus()
                 updateAIStatus()
             }
+            .alert("Share with Cloudflare AI?", isPresented: $askingAIConsent) {
+                Button("Not now", role: .cancel) {}
+                Button("Allow") {
+                    store.settings.reminders.aiMessages = true
+                    rewriteAI()
+                }
+            } message: {
+                Text("To write your reminder messages, Gulp sends the Gulp server today's weekday, reminder times, progress (%), daily goal (litres), streak and whether it's a hot day. The server passes them to an AI model run by Cloudflare (Workers AI).\n\nYour name, height, weight, age, location, Apple Health data and drink history are never sent. You can turn this off at any time.")
+            }
         }
     }
 
-    // MARK: Siri
+    // MARK: Values
 
-    private var siriSection: some View {
-        @Bindable var store = store
-        return Section {
-            Stepper(value: $store.settings.siriDefaultML, in: 50...3000, step: 50) {
-                LabeledContent("Amount per “Record Water”", value: Volume.format(store.settings.siriDefaultML))
-            }
-            ShortcutsLink()
-                .shortcutsLinkStyle(.automaticOutline)
-                .frame(maxWidth: .infinity)
-                .listRowBackground(Color.clear)
-        } header: {
-            Label("Siri", systemImage: "waveform")
-        } footer: {
-            Text("Say “Hey Siri, Record Water” (or “Record water in Gulp”) to log this amount. Name an amount — “Record 500 ml of water”, “Record half a litre of water” — or say “Record a custom amount of water” and Siri will ask. “Hey Siri, Check Gulp” tells you today's total.")
-        }
+    private var goalValue: String {
+        let goal = Volume.format(store.baseGoalML)
+        return store.settings.manualGoalML != nil ? "\(goal) · set by you" : "\(goal) · suggested"
     }
 
-    // MARK: Goal
-
-    private var goalSection: some View {
-        @Bindable var store = store
-        let usingManual = Binding(
-            get: { store.settings.manualGoalML != nil },
-            set: { store.settings.manualGoalML = $0 ? store.baseGoalML : nil }
-        )
-        return Section {
-            LabeledContent("Today's goal") {
-                Text(Volume.format(store.dailyGoalML))
-                    .font(.system(.body, design: .rounded, weight: .bold))
-                    .foregroundStyle(Theme.waterBottom)
-            }
-            if let boost = store.todayBoost, boost.totalML > 0 {
-                LabeledContent("Base goal", value: Volume.format(store.baseGoalML))
-                if boost.weatherML > 0, let t = boost.feelsLikeC {
-                    LabeledContent("Hot day (feels \(Int(t.rounded()))°C)", value: "+\(Volume.format(boost.weatherML))")
-                    WeatherAttributionView()
-                }
-                if boost.exerciseML > 0 {
-                    LabeledContent("Workout (\(boost.exerciseMinutes) min)", value: "+\(Volume.format(boost.exerciseML))")
-                }
-            }
-            NavigationLink {
-                ProfileEditor(profile: Binding(
-                    get: { store.settings.profile ?? UserProfile() },
-                    set: { store.settings.profile = $0 }
-                ))
-                .navigationTitle("About you")
-            } label: {
-                LabeledContent("About you", value: store.settings.profile == nil ? "Not set" : profileSummary)
-            }
-            Toggle("Set goal manually", isOn: usingManual)
-            if let manual = store.settings.manualGoalML {
-                Stepper(value: Binding(get: { manual }, set: { store.settings.manualGoalML = $0 }),
-                        in: 500...6000, step: 100) {
-                    LabeledContent("Manual goal", value: Volume.format(manual))
-                }
-            }
-        } header: {
-            Label("Daily goal", systemImage: "target")
-        } footer: {
-            if let calc = store.calculatedGoalML {
-                Text("Based on your details we recommend \(Volume.format(calc)) a day. This is a general estimate, not medical advice — follow your doctor's guidance if you have kidney, heart or other conditions.")
-            } else {
-                Text("Add your height, weight and activity to get a personalised goal.")
-            }
+    private var goalFoot: String {
+        if let calc = store.calculatedGoalML {
+            return "We suggest \(Volume.format(calc)) from your details. A general estimate, not medical advice."
         }
+        return "Add your height and weight to get a suggested goal."
     }
 
     private var profileSummary: String {
@@ -111,154 +166,402 @@ struct SettingsView: View {
         return "\(Int(p.heightCm)) cm · \(Int(p.weightKg)) kg"
     }
 
-    // MARK: Health + weather
-
-    private var extrasSection: some View {
-        @Bindable var store = store
-        return Section {
-            Toggle(isOn: Binding(
-                get: { store.settings.weatherBoost },
-                set: { on in
-                    store.settings.weatherBoost = on
-                    Task { await BoostService.refresh(store: store, allowPrompts: true, force: true) }
-                }
-            )) {
-                Label("Hot-day boost", systemImage: "sun.max.fill")
-            }
-            Toggle(isOn: Binding(
-                get: { store.settings.healthSync },
-                set: { on in
-                    store.settings.healthSync = on
-                    guard on else { return }
-                    Task {
-                        _ = await HealthService.shared.requestAuthorization()
-                        await HealthService.shared.syncPending(store.todayEntries)
-                        await BoostService.refresh(store: store, allowPrompts: true, force: true)
-                    }
-                }
-            )) {
-                Label("Apple Health", systemImage: "heart.fill")
-            }
-            .disabled(!HealthService.shared.isAvailable)
-            if store.settings.healthSync {
-                Button("Import height & weight from Health", systemImage: "arrow.down.heart") {
-                    Task {
-                        let body = await HealthService.shared.latestBody()
-                        var p = store.settings.profile ?? UserProfile()
-                        if let h = body.heightCm { p.heightCm = h.rounded() }
-                        if let w = body.weightKg { p.weightKg = w.rounded() }
-                        store.settings.profile = p
-                    }
-                }
-            }
-        } header: {
-            Label("Smart goal", systemImage: "sparkles")
-        } footer: {
-            Text("Hot-day boost adds up to 750 ml when it feels 26 °C or hotter, using your rough location (about 1 km) and Apple Weather. Apple Health saves every drink to Health and adds about 0.7 L per hour of exercise.")
-        }
+    private var scheduleValue: String {
+        let r = store.settings.reminders
+        guard r.enabled else { return "Off" }
+        return "Every \(r.intervalHours) h, \(String(format: "%02d", r.startHour))–\(String(format: "%02d", r.endHour))"
     }
 
-    // MARK: Reminders
-
-    private var remindersSection: some View {
-        @Bindable var store = store
-        let r = $store.settings.reminders
-        return Section {
-            if notificationStatus == .denied {
-                Button {
-                    if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
-                } label: {
-                    Label("Notifications are off — open Settings", systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                }
-            }
-            Toggle("Reminders", isOn: r.enabled)
-                .onChange(of: store.settings.reminders.enabled) { _, on in
-                    guard on else { return }
-                    Task {
-                        _ = await ReminderScheduler.shared.requestAuthorization()
-                        notificationStatus = await ReminderScheduler.shared.authorizationStatus()
-                        ReminderScheduler.shared.reschedule(store: store)
-                    }
-                }
-            if store.settings.reminders.enabled {
-                Stepper(value: r.intervalHours, in: 1...6) {
-                    LabeledContent("Every", value: "\(store.settings.reminders.intervalHours) hour\(store.settings.reminders.intervalHours == 1 ? "" : "s")")
-                }
-                Picker("From", selection: r.startHour) {
-                    ForEach(0..<24, id: \.self) { Text(hourLabel($0)).tag($0) }
-                }
-                Picker("Until", selection: r.endHour) {
-                    ForEach(0..<24, id: \.self) { Text(hourLabel($0)).tag($0) }
-                }
-                LabeledContent("Reminders per day", value: "\(slotsPerDay)")
-                Toggle("Smart timing", isOn: r.smart)
-            }
-        } header: {
-            Label("Reminders", systemImage: "bell.fill")
-        } footer: {
-            Text("Each reminder tells you how much to drink: what's left of today's goal split across the remaining reminders. Smart timing skips a reminder if you drank in the last 45 minutes, adds a catch-up nudge when you fall behind, and asks for less close to bedtime. Long-press a reminder to mark it done, type a different amount or snooze.")
-        }
+    private var aiSub: String {
+        guard GulpServer.isConfigured else { return "Not available in this build" }
+        return store.settings.reminders.aiMessages ? aiStatus : "Fresh, playful reminder messages"
     }
 
-    private var aiSection: some View {
-        @Bindable var store = store
-        return Section {
-            Toggle(isOn: Binding(
-                get: { store.settings.reminders.aiMessages },
-                set: { on in
-                    // Turning it on always asks first; turning it off is immediate.
-                    if on { askingAIConsent = true } else { store.settings.reminders.aiMessages = false }
-                }
-            )) {
-                Label("AI-written messages", systemImage: "wand.and.stars")
-            }
-            .disabled(!GulpServer.isConfigured)
-            .alert("Share with Cloudflare AI?", isPresented: $askingAIConsent) {
-                Button("Not now", role: .cancel) {}
-                Button("Allow") {
-                    store.settings.reminders.aiMessages = true
-                    Task {
-                        await AIReminderCopy.refreshIfNeeded(store: store, force: true)
-                        updateAIStatus()
-                    }
-                }
-            } message: {
-                Text("To write your reminder messages, Gulp sends the Gulp server today's weekday, reminder times, progress (%), daily goal (litres), streak and whether it's a hot day. The server passes them to an AI model run by Cloudflare (Workers AI).\n\nYour name, height, weight, age, location, Apple Health data and drink history are never sent. You can turn this off at any time.")
-            }
-            if store.settings.reminders.aiMessages, GulpServer.isConfigured {
-                LabeledContent("Status", value: aiStatus)
-                Button {
-                    refreshingAI = true
-                    Task {
-                        await AIReminderCopy.refreshIfNeeded(store: store, force: true)
-                        refreshingAI = false
-                        updateAIStatus()
-                    }
-                } label: {
-                    HStack {
-                        Text("Write new messages now")
-                        if refreshingAI { Spacer(); ProgressView() }
-                    }
-                }
-                .disabled(refreshingAI)
-            }
-        } header: {
-            Label("Gulp AI", systemImage: "sparkle")
-        } footer: {
-            Text(GulpServer.isConfigured
-                 ? "Optional. An AI model run by Cloudflare (via the Gulp server) writes fresh, playful reminder messages a few times a day. Only today's progress, goal, streak, reminder times and whether it's a hot day are sent — never your name, body details, location or Apple Health data. When it's off, or the day's AI allowance is used up, Gulp uses its built-in messages."
-                 : "This build isn't connected to the Gulp server yet, so reminders use Gulp's built-in messages.")
-        }
+    private var appVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
     }
 
     private func updateAIStatus() {
-        if let error = AIReminderCopy.lastError {
-            aiStatus = "Couldn't reach the Gulp server (\(error)). Using built-in messages for now."
+        if AIReminderCopy.lastError != nil {
+            aiStatus = "Couldn’t reach the server · using built-in messages"
         } else if let c = AIReminderCopy.cache, Calendar.current.isDateInToday(c.day) {
-            aiStatus = "\(c.messages.count) messages · \(c.fetchedAt.formatted(date: .omitted, time: .shortened))"
+            aiStatus = "\(c.messages.count) ready · last written \(c.fetchedAt.formatted(date: .omitted, time: .shortened))"
         } else {
-            aiStatus = "Not fetched yet today"
+            aiStatus = "Not written yet today"
+        }
+    }
+
+    private func rewriteAI() {
+        refreshingAI = true
+        Task {
+            await AIReminderCopy.refreshIfNeeded(store: store, force: true)
+            refreshingAI = false
+            updateAIStatus()
+        }
+    }
+
+    // MARK: Building blocks
+
+    private func group<Content: View>(_ title: String, foot: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title.uppercased())
+                .font(.text(13, .semibold))
+                .tracking(0.4)
+                .foregroundStyle(Theme.muted)
+                .padding(.leading, 6)
+                .accessibilityAddTraits(.isHeader)
+            VStack(spacing: 0) { content() }
+                .background(Theme.surface)
+                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            Text(foot)
+                .font(.text(13))
+                .foregroundStyle(Theme.muted)
+                .lineSpacing(2)
+                .padding(.horizontal, 6)
+        }
+        .padding(.top, 22)
+    }
+
+    private var divider: some View {
+        Rectangle().fill(Theme.divider).frame(height: 1)
+    }
+
+    private func navRow<Destination: View>(_ label: String, value: String,
+                                           @ViewBuilder destination: @escaping () -> Destination) -> some View {
+        NavigationLink {
+            destination()
+        } label: {
+            rowLabel(label, value: value)
+        }
+        .buttonStyle(RowPressStyle())
+    }
+
+    private func linkRow(_ label: String, value: String, url: URL) -> some View {
+        Link(destination: url) {
+            rowLabel(label, value: value, symbol: "arrow.up.right")
+        }
+        .buttonStyle(RowPressStyle())
+    }
+
+    private func rowLabel(_ label: String, value: String, symbol: String = "chevron.right") -> some View {
+        HStack(spacing: 12) {
+            Text(label)
+                .font(.text(16, .medium))
+                .foregroundStyle(Theme.ink)
+            Spacer(minLength: 8)
+            Text(value)
+                .font(.text(15))
+                .foregroundStyle(Theme.muted)
+                .lineLimit(1)
+            Image(systemName: symbol)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.muted.opacity(0.6))
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .frame(minHeight: 56)
+        .contentShape(Rectangle())
+    }
+
+    private func toggleRow(_ label: String, sub: String, isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(label)
+                    .font(.text(16, .medium))
+                    .foregroundStyle(Theme.ink)
+                Text(sub)
+                    .font(.text(13))
+                    .foregroundStyle(Theme.muted)
+            }
+        }
+        .toggleStyle(GulpToggleStyle())
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .frame(minHeight: 56)
+    }
+}
+
+/// Rows tint slightly while pressed, like a system list.
+private struct RowPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(configuration.isPressed ? Theme.chip : .clear)
+    }
+}
+
+/// The design's switch: 52×32, primary when on.
+struct GulpToggleStyle: ToggleStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        Button {
+            configuration.isOn.toggle()
+        } label: {
+            HStack(spacing: 12) {
+                configuration.label
+                Spacer(minLength: 8)
+                Capsule()
+                    .fill(configuration.isOn ? Theme.primary : Theme.toggleOff)
+                    .frame(width: 52, height: 32)
+                    .overlay(alignment: configuration.isOn ? .trailing : .leading) {
+                        Circle()
+                            .fill(.white)
+                            .shadow(color: Theme.ink.opacity(0.25), radius: 1.5, y: 1)
+                            .padding(2)
+                    }
+                    .animation(.snappy(duration: 0.2), value: configuration.isOn)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .opacity(isEnabled ? 1 : 0.5)
+        .sensoryFeedback(.selection, trigger: configuration.isOn)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isToggle)
+        .accessibilityValue(configuration.isOn ? "On" : "Off")
+    }
+}
+
+// MARK: - Siri card
+
+private struct SiriCard: View {
+    let defaultML: Int
+    @Environment(\.openURL) private var openURL
+    @State private var showingPhrases = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                Image(systemName: "waveform")
+                    .font(.system(size: 16, weight: .bold))
+                    .frame(width: 36, height: 36)
+                    .background(Theme.siriChip, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .accessibilityHidden(true)
+                Text("Log without opening Gulp")
+                    .font(.text(15, .semibold))
+            }
+            Text("“Hey Siri, record 500 ml of water”")
+                .font(.display(20, .heavy))
+                .lineSpacing(3)
+                .padding(.top, 12)
+            Text("Or just “Record water” to log \(Volume.format(defaultML)). “Check Gulp” reads today’s total.")
+                .font(.text(14))
+                .foregroundStyle(Theme.siriSub)
+                .padding(.top, 6)
+            HStack(spacing: 8) {
+                Button("All phrases") { showingPhrases = true }
+                    .buttonStyle(SiriPillStyle(fill: Theme.siriChip))
+                Button("Open Shortcuts") {
+                    if let url = URL(string: "shortcuts://") { openURL(url) }
+                }
+                .buttonStyle(SiriPillStyle(fill: Theme.siriSecondary))
+            }
+            .padding(.top, 14)
+        }
+        .foregroundStyle(.white)
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.siriCard, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .sheet(isPresented: $showingPhrases) { SiriPhrases(defaultML: defaultML) }
+    }
+}
+
+private struct SiriPill: ViewModifier {
+    let fill: Color
+    func body(content: Content) -> some View {
+        content
+            .font(.text(14, .semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 44)
+            .background(fill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+}
+
+private struct SiriPillStyle: ButtonStyle {
+    let fill: Color
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .modifier(SiriPill(fill: fill))
+            .opacity(configuration.isPressed ? 0.8 : 1)
+    }
+}
+
+/// Everything you can say to Siri.
+private struct SiriPhrases: View {
+    let defaultML: Int
+    @Environment(\.dismiss) private var dismiss
+
+    private var phrases: [(String, String)] {
+        [
+            ("“Hey Siri, record water”", "Logs \(Volume.format(defaultML)). Change it under “Record water” amount."),
+            ("“Record 500 ml of water”", "Name any amount. “Record half a litre of water” works too."),
+            ("“Record a custom amount of water”", "Siri asks how much."),
+            ("“I drank 500 ml of water”", "“Drank” works instead of “record”."),
+            ("“Record water in Gulp”", "If another app also answers to “record water”."),
+            ("“Hey Siri, check Gulp”", "Tells you today’s total."),
+        ]
+    }
+
+    var body: some View {
+        NavigationStack {
+            List(phrases, id: \.0) { phrase, detail in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(phrase).font(.display(17, .heavy)).foregroundStyle(Theme.ink)
+                    Text(detail).font(.text(14)).foregroundStyle(Theme.muted)
+                }
+                .padding(.vertical, 4)
+                .listRowBackground(Theme.surface)
+            }
+            .scrollContentBackground(.hidden)
+            .background(Theme.bg)
+            .navigationTitle("Siri phrases")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+        }
+        .tint(Theme.primary)
+        .presentationDetents([.medium, .large])
+    }
+}
+
+// MARK: - Detail pages
+
+/// Shared look for the pages behind each row.
+private struct DetailForm<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        Form { content }
+            .scrollContentBackground(.hidden)
+            .background(Theme.bg.ignoresSafeArea())
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.visible, for: .navigationBar)
+            .tint(Theme.primary)
+    }
+}
+
+private struct GoalSettings: View {
+    @Environment(WaterStore.self) private var store
+
+    var body: some View {
+        let usingManual = Binding(
+            get: { store.settings.manualGoalML != nil },
+            set: { store.settings.manualGoalML = $0 ? store.baseGoalML : nil }
+        )
+        DetailForm(title: "Goal") {
+            Section {
+                LabeledContent("Today’s goal") {
+                    Text(Volume.format(store.dailyGoalML))
+                        .font(.display(17, .black))
+                        .foregroundStyle(Theme.primary)
+                }
+                if let boost = store.todayBoost, boost.totalML > 0 {
+                    LabeledContent("Base goal", value: Volume.format(store.baseGoalML))
+                    if boost.weatherML > 0, let t = boost.feelsLikeC {
+                        LabeledContent("Hot day (feels \(Int(t.rounded())) °C)", value: "+\(Volume.format(boost.weatherML))")
+                        WeatherAttributionView()
+                    }
+                    if boost.exerciseML > 0 {
+                        LabeledContent("Workout (\(boost.exerciseMinutes) min)", value: "+\(Volume.format(boost.exerciseML))")
+                    }
+                }
+            }
+            Section {
+                Toggle("Set goal myself", isOn: usingManual)
+                if let manual = store.settings.manualGoalML {
+                    Stepper(value: Binding(get: { manual }, set: { store.settings.manualGoalML = $0 }),
+                            in: 500...6000, step: 100) {
+                        LabeledContent("My goal", value: Volume.format(manual))
+                    }
+                }
+            } footer: {
+                if let calc = store.calculatedGoalML {
+                    Text("Based on your details we suggest \(Volume.format(calc)) a day. This is a general estimate, not medical advice. Follow your doctor’s guidance if you have kidney, heart or other conditions.")
+                } else {
+                    Text("Add your height, weight and activity under About you to get a suggested goal.")
+                }
+            }
+        }
+    }
+}
+
+private struct AboutYouSettings: View {
+    @Environment(WaterStore.self) private var store
+
+    var body: some View {
+        ProfileEditor(profile: Binding(
+            get: { store.settings.profile ?? UserProfile() },
+            set: { store.settings.profile = $0 }
+        ))
+        .navigationTitle("About you")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .tint(Theme.primary)
+        .toolbar {
+            if store.settings.healthSync {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Import from Health", systemImage: "arrow.down.heart") {
+                        Task {
+                            let body = await HealthService.shared.latestBody()
+                            var p = store.settings.profile ?? UserProfile()
+                            if let h = body.heightCm { p.heightCm = h.rounded() }
+                            if let w = body.weightKg { p.weightKg = w.rounded() }
+                            store.settings.profile = p
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct ScheduleSettings: View {
+    @Environment(WaterStore.self) private var store
+    @Environment(\.openURL) private var openURL
+    @Binding var notificationStatus: UNAuthorizationStatus
+
+    var body: some View {
+        @Bindable var store = store
+        let r = $store.settings.reminders
+        DetailForm(title: "Schedule") {
+            Section {
+                if notificationStatus == .denied {
+                    Button {
+                        if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
+                    } label: {
+                        Label("Notifications are off. Open Settings", systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(Theme.behind)
+                    }
+                }
+                Toggle("Reminders", isOn: r.enabled)
+                    .onChange(of: store.settings.reminders.enabled) { _, on in
+                        guard on else { return }
+                        Task {
+                            _ = await ReminderScheduler.shared.requestAuthorization()
+                            notificationStatus = await ReminderScheduler.shared.authorizationStatus()
+                            ReminderScheduler.shared.reschedule(store: store)
+                        }
+                    }
+                if store.settings.reminders.enabled {
+                    Stepper(value: r.intervalHours, in: 1...6) {
+                        LabeledContent("Every", value: "\(store.settings.reminders.intervalHours) hour\(store.settings.reminders.intervalHours == 1 ? "" : "s")")
+                    }
+                    Picker("From", selection: r.startHour) {
+                        ForEach(0..<24, id: \.self) { Text(hourLabel($0)).tag($0) }
+                    }
+                    Picker("Until", selection: r.endHour) {
+                        ForEach(0..<24, id: \.self) { Text(hourLabel($0)).tag($0) }
+                    }
+                    LabeledContent("Reminders per day", value: "\(slotsPerDay)")
+                }
+            } footer: {
+                Text("Each reminder tells you how much to drink: what’s left of today’s goal split across the remaining reminders. Long-press a reminder to mark it done, type a different amount or snooze.")
+            }
         }
     }
 
@@ -270,31 +573,40 @@ struct SettingsView: View {
         let d = Calendar.current.date(bySettingHour: h, minute: 0, second: 0, of: .now) ?? .now
         return d.formatted(date: .omitted, time: .shortened)
     }
+}
 
-    // MARK: Quick add / about
+private struct QuickAddSettings: View {
+    @Environment(WaterStore.self) private var store
 
-    private var quickAddSection: some View {
+    var body: some View {
         @Bindable var store = store
-        return Section {
-            ForEach(store.settings.quickAddOptions.indices, id: \.self) { i in
-                Stepper(value: $store.settings.quickAddOptions[i], in: 50...2000, step: 50) {
-                    LabeledContent("Button \(i + 1)", value: Volume.format(store.settings.quickAddOptions[i]))
+        DetailForm(title: "Quick-add amounts") {
+            Section {
+                ForEach(store.settings.quickAddOptions.indices, id: \.self) { i in
+                    Stepper(value: $store.settings.quickAddOptions[i], in: 50...2000, step: 50) {
+                        LabeledContent(i == 1 ? "Your usual glass" : "Button \(i + 1)",
+                                       value: Volume.format(store.settings.quickAddOptions[i]))
+                    }
                 }
+            } footer: {
+                Text("The middle one is your usual glass: the big button on Today. All three also appear on the widget and Apple Watch.")
             }
-        } header: {
-            Label("Quick-add buttons", systemImage: "square.grid.2x2.fill")
-        } footer: {
-            Text("Also used by the widget and Apple Watch.")
         }
     }
+}
 
-    private var aboutSection: some View {
-        Section {
-            Link(destination: GulpServer.websiteURL) {
-                Label("Gulp website", systemImage: "globe")
-            }
-            Link(destination: GulpServer.websiteURL.appending(path: "privacy")) {
-                Label("Privacy", systemImage: "hand.raised.fill")
+private struct SiriAmountSettings: View {
+    @Environment(WaterStore.self) private var store
+
+    var body: some View {
+        @Bindable var store = store
+        DetailForm(title: "“Record water” amount") {
+            Section {
+                Stepper(value: $store.settings.siriDefaultML, in: 50...3000, step: 50) {
+                    LabeledContent("Amount", value: Volume.format(store.settings.siriDefaultML))
+                }
+            } footer: {
+                Text("What “Hey Siri, record water” logs when you don’t name an amount.")
             }
         }
     }
@@ -326,19 +638,19 @@ struct ProfileEditor: View {
                 Toggle("Pregnant or breastfeeding", isOn: $profile.isPregnantOrNursing)
             }
             Section {
-                LabeledContent("Recommended") {
+                LabeledContent("Suggested") {
                     Text(Volume.format(HydrationCalculator.dailyGoalML(for: profile)))
-                        .font(.system(.title3, design: .rounded, weight: .heavy))
-                        .foregroundStyle(Theme.waterBottom)
+                        .font(.display(20, .black))
+                        .foregroundStyle(Theme.primary)
                         .contentTransition(.numericText())
                         .animation(.snappy, value: profile)
                 }
             } footer: {
-                Text("About 33 ml per kg of body weight (30 ml if 65+), adjusted for height when BMI is over 30, plus extra for activity, heat and pregnancy. With Hot-day boost on, live weather replaces the climate setting.")
+                Text("About 33 ml per kg of body weight (30 ml if 65+), adjusted for height when BMI is over 30, plus extra for activity, heat and pregnancy. With Hot days on, live weather replaces the climate setting.")
             }
         }
         .scrollContentBackground(.hidden)
-        .background(Theme.sky.ignoresSafeArea())
+        .background(Theme.bg.ignoresSafeArea())
         .scrollDismissesKeyboard(.interactively)
     }
 

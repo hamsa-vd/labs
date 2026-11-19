@@ -1,231 +1,645 @@
-import AppIntents
 import SwiftUI
 
+/// The Today tab: the whale, today's total, pace, and one-tap logging.
 struct HomeView: View {
     @Environment(WaterStore.self) private var store
-    @Environment(AppRouter.self) private var router
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var showSettings = false
     @State private var customLog: AppRouter.LogRequest?
-    @State private var confettiStart: Date?
-    @State private var splash: Splash?
-    @State private var bounce = false
+    /// Mouth open with "gulp!" right after a drink.
+    @State private var gulping = false
+    /// Bumped on every drink: plays the bubble burst.
+    @State private var burst = 0
+    /// Bumped on every tap of the whale: plays the wiggle and ripples.
+    @State private var poke = 0
+    @State private var excited = false
+    /// Recent taps on the whale: three in quick succession turn it round to face you.
+    @State private var whaleTaps: [Date] = []
+    /// 0 side-on, 180 facing you (see `WhaleMascot.turn`).
+    @State private var whaleTurn: Double = 0
+    @State private var whalePose: WhalePose = .side
+    /// Bumped by each tap while it faces you, so only the last one's 2-second wait turns it back.
+    @State private var facingTaps = 0
+    /// While it faces you, rings of water flow out from behind it; they stop starting at `wavesStop`.
+    @State private var wavesStart: Date?
+    @State private var wavesStop: Date?
 
-    struct Splash: Identifiable, Equatable {
-        let id = UUID()
-        let ml: Int
+    private enum WhalePose { case side, spinning, facing }
+    @State private var showerStart: Date?
+    /// The "Added 250 ml · Undo" or "Ungulped 250 ml · Undo" bar.
+    @State private var toast: Toast?
+
+    private struct Toast: Equatable {
+        var entry: DrinkEntry
+        var removed = false
     }
 
     var body: some View {
-        @Bindable var router = router
-        NavigationStack {
+        GeometryReader { geo in
             ScrollView {
-                VStack(spacing: 22) {
+                VStack(spacing: 0) {
                     header.bubbleLens()
-                    hero.bubbleLens()
-                    quickAdd.bubbleLens()
-                    SiriTipView(intent: RecordWaterIntent())
-                        .siriTipViewStyle(.automatic)
-                    WeekChart().bubbleLens()
-                    TodayLog().bubbleLens()
+                    hero
+                        .padding(.top, 6)
+                    pace.bubbleLens()
+                        .padding(.top, 20)
+                    Spacer(minLength: 16)
+                    actions.bubbleLens()
+                        .overlay(alignment: .top) { toastBar }
+                        .padding(.bottom, 18)
                 }
                 .padding(.horizontal, 20)
-                .padding(.bottom, 40)
+                .frame(minHeight: geo.size.height)
+                .bubbleField()
             }
             .scrollIndicators(.hidden)
-            .background(BubbleBackground())
-            .bubbleField()
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { showSettings = true } label: {
-                        Image(systemName: "gearshape.fill")
-                    }
-                    .accessibilityLabel("Settings")
-                }
-            }
-            .sheet(isPresented: $showSettings) { SettingsView() }
-            .sheet(item: $customLog) { req in LogSheet(suggestedML: req.suggestedML) }
-            .sheet(item: $router.logRequest) { req in LogSheet(suggestedML: req.suggestedML, fromReminder: true) }
-            .overlay {
-                if let confettiStart { Confetti(start: confettiStart).id(confettiStart) }
-            }
-            .onChange(of: store.lastLogged) { _, entry in
-                guard let entry else { return }
-                celebrate(entry)
-            }
+            .scrollBounceBehavior(.basedOnSize)
         }
-        .tint(Theme.waterBottom)
+        .background(BubbleBackground())
+        .foregroundStyle(Theme.ink)
+        .overlay {
+            if let showerStart { DropShower(start: showerStart).id(showerStart) }
+        }
+        .sheet(item: $customLog) { req in LogSheet(suggestedML: req.suggestedML) }
+        .onChange(of: store.lastLogged) { _, entry in
+            guard let entry else { return }
+            celebrate(entry)
+        }
+        .sensoryFeedback(.impact(weight: .light), trigger: store.lastLogged)
     }
 
-    // MARK: Sections
+    // MARK: Header
 
     private var header: some View {
-        HStack(alignment: .firstTextBaseline) {
+        HStack(alignment: .bottom) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(greeting)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Theme.ink.opacity(0.7))
-                Text("Stay splashy")
-                    .font(.system(.largeTitle, design: .rounded, weight: .heavy))
-                    .foregroundStyle(Theme.ink)
+                Text(store.today, format: .dateTime.weekday(.wide).day().month(.wide))
+                    .font(.text(14, .medium))
+                    .foregroundStyle(Theme.muted)
+                Text("Today")
+                    .font(.display(34, .black))
+                    .tracking(-0.5)
+                    .accessibilityAddTraits(.isHeader)
             }
             Spacer()
             if store.streak > 0 {
-                Label("\(store.streak)", systemImage: "flame.fill")
-                    .font(.system(.headline, design: .rounded, weight: .bold))
-                    .padding(.horizontal, 12).padding(.vertical, 6)
-                    .background(.orange.opacity(0.18), in: Capsule())
-                    .foregroundStyle(.orange)
-                    .accessibilityLabel("\(store.streak) day streak")
+                HStack(spacing: 6) {
+                    Image(systemName: "flame")
+                        .font(.system(size: 14, weight: .bold))
+                    Text(store.streak == 1 ? "1 day" : "\(store.streak) days")
+                        .font(.display(15, .heavy))
+                }
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .background(Theme.streakBg, in: Capsule())
+                .foregroundStyle(Theme.streakInk)
+                .padding(.bottom, 4)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(store.streak) day streak")
             }
         }
-        .padding(.top, 4)
+        .padding(.horizontal, 4)
+        .padding(.top, 10)
     }
 
+    // MARK: Whale and total
+
     private var hero: some View {
-        VStack(spacing: 12) {
-            ZStack(alignment: .top) {
-                DropletMascot(progress: store.todayProgress, size: 210)
-                    .scaleEffect(bounce ? 1.06 : 1)
-                    .animation(.spring(response: 0.35, dampingFraction: 0.45), value: bounce)
-                    .animation(.easeInOut(duration: 0.9), value: store.todayProgress)
-                    .padding(.top, 8)
-                if let splash {
-                    Text("+\(Volume.format(splash.ml))")
-                        .font(.system(.title2, design: .rounded, weight: .heavy))
-                        .foregroundStyle(Theme.waterBottom)
-                        .padding(.horizontal, 14).padding(.vertical, 6)
-                        .background(.white, in: Capsule())
-                        .shadow(color: Theme.waterBottom.opacity(0.3), radius: 8, y: 4)
-                        .transition(.asymmetric(insertion: .scale.combined(with: .offset(y: 60)).combined(with: .opacity),
-                                                removal: .offset(y: -40).combined(with: .opacity)))
-                        .id(splash.id)
+        VStack(spacing: 0) {
+            Button(action: sayHi) {
+                ZStack {
+                    Ripple(trigger: poke, delay: 0, lineWidth: 3)
+                    Ripple(trigger: poke, delay: 0.18, lineWidth: 2)
+                    if let wavesStart { FlowingRings(start: wavesStart, stop: wavesStop) }
+                    WhaleMascot(progress: store.todayProgress, size: 230, gulping: gulping,
+                                excited: excited || whalePose != .side, turn: whaleTurn)
+                        .animation(reduceMotion ? nil : .timingCurve(0.2, 0.8, 0.2, 1, duration: 0.9),
+                                   value: store.todayProgress)
+                        // A jelly wiggle: squashes wide, springs up tall, wobbles side to side and settles.
+                        .keyframeAnimator(initialValue: Jiggle(), trigger: poke) { content, j in
+                            content
+                                .scaleEffect(x: j.width, y: j.height, anchor: .bottom)
+                                .rotationEffect(.degrees(j.angle), anchor: UnitPoint(x: 0.5, y: 0.8))
+                        } keyframes: { _ in
+                            KeyframeTrack(\.width) {
+                                CubicKeyframe(1.16, duration: 0.10)
+                                CubicKeyframe(0.88, duration: 0.14)
+                                CubicKeyframe(1.08, duration: 0.14)
+                                CubicKeyframe(0.95, duration: 0.14)
+                                CubicKeyframe(1.02, duration: 0.14)
+                                CubicKeyframe(1, duration: 0.16)
+                            }
+                            KeyframeTrack(\.height) {
+                                CubicKeyframe(0.84, duration: 0.10)
+                                CubicKeyframe(1.14, duration: 0.14)
+                                CubicKeyframe(0.93, duration: 0.14)
+                                CubicKeyframe(1.05, duration: 0.14)
+                                CubicKeyframe(0.98, duration: 0.14)
+                                CubicKeyframe(1, duration: 0.16)
+                            }
+                            KeyframeTrack(\.angle) {
+                                CubicKeyframe(0, duration: 0.10)
+                                CubicKeyframe(-8, duration: 0.12)
+                                CubicKeyframe(7, duration: 0.12)
+                                CubicKeyframe(-5, duration: 0.12)
+                                CubicKeyframe(3, duration: 0.12)
+                                CubicKeyframe(0, duration: 0.24)
+                            }
+                        }
+                    BubbleBurst(trigger: burst)
                 }
+                .frame(width: 230, height: 188)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(NoPressStyle())
+            .accessibilityLabel("Gulp the whale,\(Int(min(store.todayProgress, 1) * 100)) percent full")
+            .accessibilityHint("Tap to say hi")
 
-            Text(DropletMascot.mood(for: store.todayProgress).line)
-                .font(.system(.callout, design: .rounded, weight: .semibold))
-                .foregroundStyle(Theme.ink.opacity(0.75))
-                .contentTransition(.opacity)
-
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(Volume.liters(store.todayTotal))
-                    .font(.system(size: 52, weight: .heavy, design: .rounded))
+                    .font(.display(64, .black))
+                    .tracking(-1.5)
+                    .monospacedDigit()
                     .contentTransition(.numericText(value: Double(store.todayTotal)))
                     .animation(.snappy, value: store.todayTotal)
                 Text("/ \(Volume.liters(store.dailyGoalML)) L")
-                    .font(.system(.title3, design: .rounded, weight: .bold))
-                    .foregroundStyle(Theme.ink.opacity(0.55))
+                    .font(.display(22, .heavy))
+                    .foregroundStyle(Theme.muted)
             }
-            .foregroundStyle(Theme.ink)
+            .padding(.top, 16)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(Volume.format(store.todayTotal)) of \(Volume.format(store.dailyGoalML))")
 
             Text(store.remainingToday == 0
-                 ? "Goal reached 🎉"
+                 ? "Goal reached. Lovely work!"
                  : "\(Volume.format(store.remainingToday)) to go")
-                .font(.system(.subheadline, design: .rounded, weight: .semibold))
-                .padding(.horizontal, 14).padding(.vertical, 6)
-                .background(Theme.card, in: Capsule())
-                .foregroundStyle(Theme.ink)
+                .font(.text(16, .medium))
+                .foregroundStyle(Theme.muted)
+                .padding(.top, 6)
+
+            // With nothing to ungulp the space stays, empty, so the Pace card never jumps up.
+            ZStack {
+                if let last = store.lastDrinkToday { ungulpChip(last) }
+            }
+            .frame(height: 32)
+            .padding(.top, 8)
 
             if let boost = store.todayBoost, boost.totalML > 0 {
                 HStack(spacing: 8) {
                     if boost.weatherML > 0, let t = boost.feelsLikeC {
-                        boostChip("sun.max.fill", .orange, "Feels \(Int(t.rounded()))° · +\(Volume.format(boost.weatherML))")
+                        boostChip("sun.max.fill", Theme.behind, "Feels \(Int(t.rounded()))° · +\(Volume.format(boost.weatherML))")
                     }
                     if boost.exerciseML > 0 {
-                        boostChip("figure.run", .green, "\(boost.exerciseMinutes) min · +\(Volume.format(boost.exerciseML))")
+                        boostChip("figure.run", Theme.ahead, "\(boost.exerciseMinutes) min · +\(Volume.format(boost.exerciseML))")
                     }
                 }
+                .padding(.top, 10)
                 if boost.weatherML > 0, boost.feelsLikeC != nil {
                     WeatherAttributionView()
-                        .foregroundStyle(Theme.ink.opacity(0.6))
+                        .foregroundStyle(Theme.muted)
+                        .padding(.top, 4)
                 }
             }
         }
         .frame(maxWidth: .infinity)
     }
 
+    /// "Ungulp 250 ml · 12:05": takes back the latest drink.
+    private func ungulpChip(_ last: DrinkEntry) -> some View {
+        let time = last.date.formatted(date: .omitted, time: .shortened)
+        return Button { remove(last) } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.uturn.backward.circle.fill")
+                    .font(.system(size: 14, weight: .bold))
+                Text("Ungulp \(Volume.format(last.amountML)) · \(time)")
+                    .font(.text(13, .semibold))
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 32)
+            .background(Theme.surface, in: Capsule())
+            .foregroundStyle(Theme.muted)
+        }
+        .buttonStyle(SquishStyle())
+        .accessibilityLabel("Remove last drink, \(Volume.format(last.amountML)) at \(time)")
+    }
+
     private func boostChip(_ symbol: String, _ color: Color, _ text: String) -> some View {
         Label(text, systemImage: symbol)
-            .font(.system(.caption, design: .rounded, weight: .bold))
+            .font(.text(12, .semibold))
             .padding(.horizontal, 10).padding(.vertical, 5)
-            .background(color.opacity(0.18), in: Capsule())
+            .background(Theme.surface, in: Capsule())
             .foregroundStyle(color)
     }
 
-    private var quickAdd: some View {
-        let options = store.settings.quickAddOptions
-        return HStack(spacing: 12) {
-            ForEach(options, id: \.self) { ml in
-                Button { store.log(ml) } label: {
-                    VStack(spacing: 6) {
-                        GlassIllustration(fraction: min(Double(ml) / 1000, 1) * 0.9 + 0.1)
-                            .frame(height: 38)
-                        Text(Volume.format(ml))
-                            .font(.system(.subheadline, design: .rounded, weight: .bold))
+    // MARK: Pace
+
+    private var pace: some View {
+        TimelineView(.everyMinute) { ctx in
+            let now = ctx.date
+            let goal = max(store.dailyGoalML, 1)
+            let total = store.todayTotal
+            let expected = ReminderScheduler.expectedByNow(store: store, now: now)
+            let diff = Double(total) - expected
+            let rounded = Int((abs(diff) / 10).rounded()) * 10
+            let (paceText, paceColor): (String, Color) =
+                diff >= 50 ? ("\(Volume.format(rounded)) ahead", Theme.ahead)
+                : diff <= -50 ? ("\(Volume.format(rounded)) behind", Theme.behind)
+                : ("On pace", Theme.ahead)
+
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    Text("Pace for \(now.formatted(date: .omitted, time: .shortened))")
+                        .font(.text(13, .semibold))
+                        .foregroundStyle(Theme.muted)
+                    Spacer()
+                    Text(paceText)
+                        .font(.text(14, .semibold))
+                        .foregroundStyle(paceColor)
+                }
+                GeometryReader { bar in
+                    let w = bar.size.width
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Theme.track)
+                        Capsule().fill(Theme.primary)
+                            .frame(width: w * min(Double(total) / Double(goal), 1))
+                            .animation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.9), value: total)
+                        RoundedRectangle(cornerRadius: 2)
+                            .fill(Theme.ink)
+                            .frame(width: 3, height: 20)
+                            .offset(x: w * min(expected / Double(goal), 1) - 1.5)
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                 }
-                .buttonStyle(SquishStyle())
-                .accessibilityLabel("Add \(Volume.format(ml))")
+                .frame(height: 10)
+                .padding(.top, 12)
+                .accessibilityHidden(true)
+
+                Text(nextReminderText(now: now))
+                    .font(.text(14))
+                    .foregroundStyle(Theme.muted)
+                    .padding(.top, 12)
             }
-            Button { customLog = .init(suggestedML: 300) } label: {
-                VStack(spacing: 6) {
-                    Image(systemName: "plus")
-                        .font(.system(size: 22, weight: .heavy))
-                        .frame(height: 38)
-                    Text("Other")
-                        .font(.system(.subheadline, design: .rounded, weight: .bold))
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
-                .foregroundStyle(.white)
-                .background(Theme.water, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            }
-            .buttonStyle(SquishStyle())
-            .accessibilityLabel("Add a custom amount")
+            .padding(.horizontal, 18).padding(.vertical, 16)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .accessibilityElement(children: .combine)
         }
-        .foregroundStyle(Theme.ink)
-        .sensoryFeedback(.impact(weight: .light), trigger: store.lastLogged)
     }
 
-    // MARK: Helpers
+    private func nextReminderText(now: Date) -> String {
+        if store.remainingToday == 0 { return "No more reminders today" }
+        guard store.settings.reminders.enabled else { return "Reminders are off" }
+        guard let next = ReminderScheduler.nextToday(store: store, now: now) else { return "No more reminders today" }
+        return "Next reminder at \(next.date.formatted(date: .omitted, time: .shortened)) · about \(Volume.format(next.amountML))"
+    }
 
-    private var greeting: String {
-        switch Calendar.current.component(.hour, from: .now) {
-        case 5..<12: "Good morning"
-        case 12..<17: "Good afternoon"
-        default: "Good evening"
+    // MARK: Logging
+
+    private static let toastHeight: CGFloat = 56
+
+    /// The middle quick-add amount is the big "usual glass" button; the others sit above it.
+    private var usualML: Int {
+        let o = store.settings.quickAddOptions
+        return o.count >= 2 ? o[1] : (o.first ?? 500)
+    }
+
+    private var actions: some View {
+        let others = store.settings.quickAddOptions.filter { $0 != usualML }
+        return VStack(spacing: 10) {
+            buttons(others: others)
+        }
+    }
+
+    /// "Added 250 ml · Undo". Floats just above the buttons, so they never move under your finger,
+    /// and sits outside the bubble lens so nothing clips it.
+    private var toastBar: some View {
+        ZStack {
+            if let toast {
+                HStack {
+                    Text("\(toast.removed ? "Ungulped" : "Added") \(Volume.format(toast.entry.amountML))")
+                        .font(.text(15, .semibold))
+                    Spacer()
+                    Button("Undo") { undo(toast) }
+                        .font(.text(15, .bold))
+                        .foregroundStyle(Theme.toastLink)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 44)
+                }
+                .padding(.leading, 18).padding(.trailing, 10)
+                .frame(height: Self.toastHeight)
+                .background(Theme.toastBg, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .foregroundStyle(Theme.toastInk)
+                .offset(y: -(Self.toastHeight + 10))
+                .transition(.offset(y: 8).combined(with: .opacity))
+            }
+        }
+        .animation(.easeOut(duration: 0.25), value: toast)
+    }
+
+    @ViewBuilder private func buttons(others: [Int]) -> some View {
+            HStack(spacing: 10) {
+                ForEach(others, id: \.self) { ml in
+                    Button { store.log(ml) } label: {
+                        Text(Volume.format(ml))
+                            .font(.display(18, .heavy))
+                            .frame(maxWidth: .infinity, minHeight: 54)
+                            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    }
+                    .buttonStyle(SquishStyle())
+                    .accessibilityLabel("Add \(Volume.format(ml))")
+                }
+                Button { customLog = .init(suggestedML: 330) } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "text.badge.plus")
+                            .font(.system(size: 15, weight: .bold))
+                        Text("Other")
+                    }
+                    .font(.display(18, .heavy))
+                    .frame(maxWidth: .infinity, minHeight: 54)
+                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                }
+                .buttonStyle(SquishStyle())
+                .accessibilityLabel("Add a different amount")
+            }
+            .foregroundStyle(Theme.ink)
+
+            Button { store.log(usualML) } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 20, weight: .heavy))
+                    Text(Volume.format(usualML))
+                        .font(.display(22, .black))
+                    Text("your usual glass")
+                        .font(.text(14, .medium))
+                        .opacity(0.85)
+                }
+                .frame(maxWidth: .infinity, minHeight: 68)
+                .foregroundStyle(Theme.primaryInk)
+                .background(Theme.primary, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .shadow(color: Theme.primaryShadow, radius: 12, y: 10)
+            }
+            .buttonStyle(SquishStyle())
+            .accessibilityLabel("Add \(Volume.format(usualML)), your usual glass")
+    }
+
+    // MARK: Moments
+
+    /// One tap wiggles the whale; three within 1.2 seconds turn it round to face you.
+    /// While it faces you, each tap wiggles it and restarts the 2 seconds before it turns back.
+    /// Taps while it's spinning round either way are ignored.
+    private func sayHi() {
+        guard !reduceMotion, whalePose != .spinning else { return }
+        poke += 1
+        excited = true
+        let tap = poke
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            if poke == tap { excited = false }
+        }
+
+        if whalePose == .facing {
+            turnBackLater()
+            return
+        }
+        let now = Date.now
+        whaleTaps = whaleTaps.filter { now.timeIntervalSince($0) < 1.2 } + [now]
+        if whaleTaps.count >= 3 {
+            whaleTaps = []
+            turnToFace()
+        }
+    }
+
+    private static let spin = Animation.spring(response: 0.55, dampingFraction: 0.8)
+    /// About how long `spin` takes to look settled.
+    private static let spinTime: Duration = .milliseconds(500)
+
+    /// Spins round to face you, with rings of water flowing out behind it.
+    private func turnToFace() {
+        whalePose = .spinning
+        withAnimation(Self.spin) { whaleTurn = 180 }
+        wavesStart = .now
+        wavesStop = nil
+        Task {
+            try? await Task.sleep(for: Self.spinTime)
+            whalePose = .facing
+            turnBackLater()
+        }
+    }
+
+    /// Turns back after 2 seconds, unless another tap restarts the wait first.
+    private func turnBackLater() {
+        facingTaps += 1
+        let tap = facingTaps
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            guard facingTaps == tap, whalePose == .facing else { return }
+            turnBack()
+        }
+    }
+
+    private func turnBack() {
+        whalePose = .spinning
+        withAnimation(Self.spin) { whaleTurn = 0 }
+        let stop = Date.now
+        wavesStop = stop
+        Task {
+            try? await Task.sleep(for: Self.spinTime)
+            whalePose = .side
+            // Let the last rings finish spreading before taking them away.
+            try? await Task.sleep(for: .seconds(FlowingRings.ringLife))
+            if wavesStop == stop {
+                wavesStart = nil
+                wavesStop = nil
+            }
         }
     }
 
     private func celebrate(_ entry: DrinkEntry) {
-        withAnimation(.spring) { splash = Splash(ml: entry.amountML) }
-        bounce = true
-        Task {
-            try? await Task.sleep(for: .milliseconds(250))
-            bounce = false
-            try? await Task.sleep(for: .milliseconds(1100))
-            withAnimation(.easeOut) { if splash?.ml == entry.amountML { splash = nil } }
-        }
+        show(Toast(entry: entry))
         let before = store.todayTotal - entry.amountML
-        if before < store.dailyGoalML, store.todayTotal >= store.dailyGoalML {
-            confettiStart = .now
+        let reached = before < store.dailyGoalML && store.todayTotal >= store.dailyGoalML
+        guard !reduceMotion else { return }
+        gulping = true
+        burst += 1
+        let drink = burst
+        Task {
+            try? await Task.sleep(for: .milliseconds(900))
+            if burst == drink { gulping = false }
+        }
+        if reached {
+            Task {
+                try? await Task.sleep(for: .milliseconds(400))
+                showerStart = .now
+                try? await Task.sleep(for: .seconds(3.4))
+                showerStart = nil
+            }
         }
     }
+
+    /// Shows the bar for 4 seconds, unless another one replaces it first.
+    private func show(_ new: Toast) {
+        toast = new
+        Task {
+            try? await Task.sleep(for: .seconds(4))
+            if toast == new { toast = nil }
+        }
+    }
+
+    private func remove(_ entry: DrinkEntry) {
+        withAnimation { store.delete(entry) }
+        show(Toast(entry: entry, removed: true))
+    }
+
+    private func undo(_ toast: Toast) {
+        self.toast = nil
+        withAnimation {
+            if toast.removed {
+                // Puts the same drink back, with the same id and time.
+                store.insertIfMissing(toast.entry)
+            } else {
+                store.delete(toast.entry)
+            }
+        }
+    }
+}
+
+/// A ring that grows and fades from the whale when it's tapped.
+private struct Ripple: View {
+    let trigger: Int
+    let delay: Double
+    let lineWidth: CGFloat
+
+    private struct Value { var scale = 0.55; var opacity = 0.0 }
+
+    var body: some View {
+        Circle()
+            .strokeBorder(Theme.bubbleEdge, lineWidth: lineWidth)
+            .frame(width: 160, height: 160)
+            .keyframeAnimator(initialValue: Value(), trigger: trigger) { content, v in
+                content.scaleEffect(v.scale).opacity(v.opacity)
+            } keyframes: { _ in
+                KeyframeTrack(\.scale) {
+                    MoveKeyframe(0.55)
+                    LinearKeyframe(0.55, duration: delay)
+                    CubicKeyframe(1.35, duration: 0.9)
+                }
+                KeyframeTrack(\.opacity) {
+                    MoveKeyframe(0)
+                    LinearKeyframe(0, duration: delay)
+                    MoveKeyframe(0.8)
+                    CubicKeyframe(0, duration: 0.9)
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+/// The whale's tap wiggle: width and height multipliers plus a rock, in degrees.
+private struct Jiggle {
+    var width: CGFloat = 1
+    var height: CGFloat = 1
+    var angle: Double = 0
+}
+
+/// Rings of water that keep flowing out from behind the whale while it faces you:
+/// a new one every 0.45 s from `start` until `stop`, each spreading and fading over `ringLife`.
+private struct FlowingRings: View {
+    let start: Date
+    /// When new rings stop appearing; `nil` while the whale still faces you.
+    var stop: Date?
+
+    static let ringLife: TimeInterval = 1.4
+    private static let every: TimeInterval = 0.45
+    private static let side: CGFloat = 320
+
+    var body: some View {
+        TimelineView(.animation) { ctx in
+            let age = ctx.date.timeIntervalSince(start)
+            let lastStart = min(age, stop.map { $0.timeIntervalSince(start) } ?? age)
+            Canvas { gc, size in
+                // The middle of the whale's body, which sits a little right of and below the frame's centre.
+                let c = CGPoint(x: size.width / 2 + 8, y: size.height / 2 + 12)
+                // Only rings young enough to still show.
+                var k = max(0, ((age - Self.ringLife) / Self.every).rounded(.down))
+                while k * Self.every <= lastStart {
+                    let a = (age - k * Self.every) / Self.ringLife
+                    if a >= 0, a < 1 {
+                        let r = 64 + 86 * (1 - (1 - a) * (1 - a))
+                        gc.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)),
+                                  with: .color(Theme.bubbleEdge.opacity(0.9 * (1 - a))),
+                                  lineWidth: 3 * (1 - a) + 0.5)
+                    }
+                    k += 1
+                }
+            }
+        }
+        .frame(width: Self.side, height: Self.side)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Seven little bubbles that rise out of the whale when a drink is logged.
+private struct BubbleBurst: View {
+    let trigger: Int
+
+    /// x, y, diameter and delay, in the whale artwork's 240×196 space.
+    private static let bubbles: [(CGFloat, CGFloat, CGFloat, Double)] = [
+        (108, 128, 12, 0), (132, 142, 8, 0.08), (150, 122, 14, 0.16), (122, 150, 7, 0.22),
+        (160, 140, 9, 0.3), (98, 144, 10, 0.36), (140, 116, 6, 0.44),
+    ]
+
+    private struct Value { var rise = 0.0; var scale = 0.5; var opacity = 0.0 }
+
+    var body: some View {
+        GeometryReader { geo in
+            let k = geo.size.width / 240
+            ForEach(Self.bubbles.indices, id: \.self) { i in
+                let (x, y, d, delay) = Self.bubbles[i]
+                Circle()
+                    .fill(Theme.bubbleFill)
+                    .strokeBorder(Theme.bubbleEdge, lineWidth: 2)
+                    .frame(width: d * k, height: d * k)
+                    .keyframeAnimator(initialValue: Value(), trigger: trigger) { content, v in
+                        content.scaleEffect(v.scale).opacity(v.opacity).offset(y: -v.rise)
+                    } keyframes: { _ in
+                        KeyframeTrack(\.rise) {
+                            MoveKeyframe(0)
+                            LinearKeyframe(0, duration: delay)
+                            CubicKeyframe(150, duration: 1.3)
+                        }
+                        KeyframeTrack(\.scale) {
+                            MoveKeyframe(0.5)
+                            LinearKeyframe(0.5, duration: delay)
+                            CubicKeyframe(1.1, duration: 1.3)
+                        }
+                        KeyframeTrack(\.opacity) {
+                            MoveKeyframe(0)
+                            LinearKeyframe(0, duration: delay)
+                            LinearKeyframe(0.95, duration: 0.2)
+                            LinearKeyframe(0, duration: 1.1)
+                        }
+                    }
+                    .position(x: (x + d / 2) * k, y: (y + d / 2) * k)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// No pressed dimming: the whale answers a tap with its own wiggle instead.
+private struct NoPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label }
 }
 
 struct SquishStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.92 : 1)
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
             .animation(.spring(response: 0.25, dampingFraction: 0.6), value: configuration.isPressed)
     }
 }
 
-/// Rounded translucent card used across the home screen.
+/// Rounded white card used on History.
 struct Card<Content: View>: View {
     let title: String
     @ViewBuilder var content: Content
@@ -233,13 +647,13 @@ struct Card<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title)
-                .font(.system(.headline, design: .rounded, weight: .bold))
+                .font(.text(15, .semibold))
                 .foregroundStyle(Theme.ink)
             content
         }
-        .padding(18)
+        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 }
 

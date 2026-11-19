@@ -29,6 +29,9 @@ final class WaterStore {
     }
     /// Bumped on every log so views can play a celebration.
     private(set) var lastLogged: DrinkEntry?
+    /// Start of the day the screens show. Every "today" query reads it, so when it moves on
+    /// (at midnight, or when the app wakes up on a new day) every screen showing today redraws.
+    private(set) var today = Calendar.current.startOfDay(for: .now)
 
     /// App-level side effects (reminders, Health, Watch sync). Set by each host.
     @ObservationIgnored var onChange: ((Change) -> Void)?
@@ -38,7 +41,8 @@ final class WaterStore {
     private let entriesKey = "entries.v1"
     private let settingsKey = "settings.v1"
     private let boostKey = "boost.v1"
-    private static let keepDays = 120
+    /// A little over a year, so History's Year view has twelve full months.
+    private static let keepDays = 400
 
     nonisolated static func makeDefaults() -> UserDefaults {
         #if os(watchOS)
@@ -52,10 +56,21 @@ final class WaterStore {
         self.defaults = defaults
         settings = AppSettings()
         reload()
+        // Posted at midnight while running, or on wake if the device slept through it.
+        NotificationCenter.default.addObserver(forName: .NSCalendarDayChanged, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshDay() }
+        }
+    }
+
+    /// Moves `today` on if the date has changed.
+    func refreshDay() {
+        let day = Calendar.current.startOfDay(for: .now)
+        if day != today { today = day }
     }
 
     /// Re-read everything from disk (another process may have written).
     func reload() {
+        refreshDay()
         isLoading = true
         defer { isLoading = false }
         let decoder = JSONDecoder()
@@ -90,14 +105,14 @@ final class WaterStore {
 
     /// Today's boost, or nil if it's from another day.
     var todayBoost: DailyBoost? {
-        guard let boost, Calendar.current.isDateInToday(boost.day) else { return nil }
+        guard let boost, Calendar.current.isDate(boost.day, inSameDayAs: today) else { return nil }
         return boost
     }
 
     var dailyGoalML: Int { baseGoalML + (todayBoost?.totalML ?? 0) }
 
     func goal(on day: Date) -> Int {
-        Calendar.current.isDateInToday(day) ? dailyGoalML : baseGoalML
+        Calendar.current.isDate(day, inSameDayAs: today) ? dailyGoalML : baseGoalML
     }
 
     // MARK: Queries
@@ -113,8 +128,8 @@ final class WaterStore {
         entries(on: day).reduce(0) { $0 + $1.amountML }
     }
 
-    var todayEntries: [DrinkEntry] { entries(on: .now) }
-    var todayTotal: Int { total(on: .now) }
+    var todayEntries: [DrinkEntry] { entries(on: today) }
+    var todayTotal: Int { total(on: today) }
     var todayProgress: Double { Double(todayTotal) / Double(max(dailyGoalML, 1)) }
     var remainingToday: Int { max(dailyGoalML - todayTotal, 0) }
     var lastDrinkToday: DrinkEntry? { todayEntries.first }
@@ -122,7 +137,7 @@ final class WaterStore {
     /// Consecutive days (ending today, or yesterday if today isn't done yet) the goal was met.
     var streak: Int {
         let cal = Calendar.current
-        var day = cal.startOfDay(for: .now)
+        var day = today
         if total(on: day) < goal(on: day) {
             day = cal.date(byAdding: .day, value: -1, to: day)!
         }
@@ -136,7 +151,7 @@ final class WaterStore {
 
     func lastDays(_ n: Int) -> [(day: Date, ml: Int)] {
         let cal = Calendar.current
-        let today = cal.startOfDay(for: .now)
+        let today = self.today
         return (0..<n).reversed().map { offset in
             let d = cal.date(byAdding: .day, value: -offset, to: today)!
             return (d, total(on: d))

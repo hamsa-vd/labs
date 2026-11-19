@@ -67,8 +67,8 @@ Nothing here costs more than what you already pay (the Apple Developer Program, 
 > Meet Gulp, the little water droplet who fills up as you drink.
 >
 > LOG IN A SECOND
-> • “Hey Siri, record water” logs your usual amount, hands-free
-> • “Record 500 ml of water”, “Record half a litre of water”, or “Record a custom amount” and Siri asks how much
+> • “Hey Siri, record water” or “I drank water” logs your usual amount, hands-free
+> • “Record 500 ml of water”, “I drank half a litre of water”, or “Record a custom amount” and Siri asks how much
 > • One-tap buttons, Home Screen and Lock Screen widgets, and Apple Watch
 >
 > A GOAL THAT FITS YOU
@@ -98,10 +98,11 @@ Nothing here costs more than what you already pay (the Apple Developer Program, 
 
 ### Screenshots
 
-In `docs/screenshots/`, all made with the `-seedDemoData` launch argument (Debug builds only):
+In `docs/screenshots/`, all made with the `-seedDemoData -seedDemoYear` launch arguments (Debug builds only):
 
-- iPhone 6.9" (1320 × 2868): `1-home.png`, `2-week.png`, `3-log.png`, `4-settings.png`, `5-home-dark.png`. App Store Connect scales these down for smaller iPhones.
-- Apple Watch (416 × 496): `watch-1.png`.
+- iPhone 6.3" (1206 × 2622): `1-home.png`, `2-week.png`, `3-log.png`, `4-settings.png`, `5-home-dark.png`. As of November 2026, App Store Connect's iPhone tab is "iPhone with Dynamic Island (medium display)" and only accepts 6.1"/6.3" sizes (1179 × 2556 or 1206 × 2622). It scales them for other iPhones.
+- Apple Watch, "Series 12" tab (416 × 496): `watch-1.png`.
+- Screenshots must have no alpha channel, or App Store Connect may reject them.
 
 ### App Privacy (“Data Collection”)
 
@@ -124,7 +125,7 @@ These answers match `Shared/PrivacyInfo.xcprivacy`.
 > 1. Hot-day boost (Settings → Smart goal) uses approximate location and Apple WeatherKit.
 > 2. AI-written reminder messages (Settings → Gulp AI). Turning it on shows a consent prompt that names the data sent and the AI provider (Cloudflare Workers AI). No Apple Health data, location or personal details are ever sent to the AI.
 >
-> Siri: say “Record water in Gulp”, “Record 500 ml of water” or “Record a custom amount of water”.
+> Siri: say “Record water in Gulp”, “Record 500 ml of water”, “I drank 500 ml of water” or “Record a custom amount of water”.
 > Reminders: long-press a reminder notification for Done / different amount / snooze.
 > Apple Health: optional. Saves drinks as Dietary Water and reads exercise minutes, height and weight to adjust the goal.
 

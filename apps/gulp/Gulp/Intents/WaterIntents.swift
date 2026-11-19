@@ -4,7 +4,7 @@ import SwiftUI
 /// "Hey Siri, Record Water" — logs the default amount from Settings (1 L out of the box).
 struct RecordWaterIntent: AppIntent {
     static var title: LocalizedStringResource = "Record Water"
-    static var description = IntentDescription("Logs water you just drank. Uses your default Siri amount unless you say one.")
+    static var description = IntentDescription("Logs water you just drank. Uses your default amount unless you say one.")
     static var openAppWhenRun = false
 
     @Parameter(title: "Amount (ml)", description: "Leave empty to use your default amount.", inclusiveRange: (1, 5000))
@@ -148,6 +148,11 @@ struct WaterShortcuts: AppShortcutsProvider {
                 "Log water in \(.applicationName)",
                 "Log a drink in \(.applicationName)",
                 "\(.applicationName) some water",
+                // "Drank water" / "I drank water".
+                "Drank \(.applicationName)",
+                "I drank \(.applicationName)",
+                "Drank water in \(.applicationName)",
+                "I drank water in \(.applicationName)",
             ],
             shortTitle: "Record Water",
             systemImageName: "drop.fill"
@@ -159,6 +164,9 @@ struct WaterShortcuts: AppShortcutsProvider {
                 "Record \(\.$amount) of \(.applicationName)",
                 "Log \(\.$amount) of \(.applicationName)",
                 "I drank \(\.$amount) of \(.applicationName)",
+                "Drank \(\.$amount) of \(.applicationName)",
+                "I drank \(\.$amount) in \(.applicationName)",
+                "Drank \(\.$amount) in \(.applicationName)",
                 "Record \(\.$amount) in \(.applicationName)",
                 "Log \(\.$amount) in \(.applicationName)",
                 "Add \(\.$amount) to \(.applicationName)",
@@ -173,6 +181,8 @@ struct WaterShortcuts: AppShortcutsProvider {
                 "Record a custom amount in \(.applicationName)",
                 "Log a custom amount in \(.applicationName)",
                 "I drank some \(.applicationName)",
+                "Drank a custom amount of \(.applicationName)",
+                "I drank a custom amount of \(.applicationName)",
             ],
             shortTitle: "Custom Amount",
             systemImageName: "slider.horizontal.3"
@@ -194,6 +204,9 @@ struct WaterShortcuts: AppShortcutsProvider {
 }
 
 /// Small card Siri shows after logging.
+///
+/// Siri doesn't reliably pass its own light/dark appearance to snippet views, so the card
+/// draws its own dark background and fixed colours instead of relying on the system ones.
 struct WaterSnippetView: View {
     let total: Int
     let goal: Int
@@ -202,17 +215,25 @@ struct WaterSnippetView: View {
 
     var body: some View {
         HStack(spacing: 16) {
-            DropletMascot(progress: progress, size: 64)
+            WhaleMascot(progress: progress, size: 80)
             VStack(alignment: .leading, spacing: 6) {
                 Text("\(Volume.format(total)) of \(Volume.format(goal))")
-                    .font(.headline)
+                    .font(.system(.headline, design: .rounded, weight: .bold))
+                    .foregroundStyle(.white)
                 ProgressView(value: min(progress, 1))
-                    .tint(.cyan)
-                Text(DropletMascot.mood(for: progress).line)
+                    .tint(Theme.waterTop)
+                Text(WhaleMascot.mood(for: progress).line)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.white.opacity(0.75))
             }
         }
         .padding()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            LinearGradient(colors: [Color(red: 0.03, green: 0.09, blue: 0.20), Color(red: 0.02, green: 0.16, blue: 0.33)],
+                           startPoint: .top, endPoint: .bottom),
+            in: RoundedRectangle(cornerRadius: 20, style: .continuous)
+        )
+        .environment(\.colorScheme, .dark)
     }
 }

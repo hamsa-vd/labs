@@ -38,8 +38,8 @@ Releasing it: see [docs/AppStore.md](docs/AppStore.md). It covers costs, listing
   - Mascot, today's progress and quick-add buttons, plus a Digital Crown custom amount.
   - Syncs with the phone via WatchConnectivity.
 - **Fun bits**
-  - A few slow bubbles float over the home screen and magnify whatever they pass over (`Gulp/Views/BubbleLens.swift`). They're turned off with Reduce Motion.
-  - Mascot moods, confetti at the goal, a streak counter and a weekly chart.
+  - One or two slow bubbles drift up the home screen, scroll with it, and magnify whatever they pass over (`Gulp/Views/BubbleLens.swift`). They're turned off with Reduce Motion.
+  - Mascot moods, confetti at the goal, a streak counter and a weekly chart (tap a day to see its total).
 
 Requires iOS 18+ and watchOS 11+. There are no accounts. Drinks and body details stay on the device, in the `group.com.hamsa.gulp` App Group. `Shared/PrivacyInfo.xcprivacy` is the privacy manifest; it ships in the app, widget and watch app.
 

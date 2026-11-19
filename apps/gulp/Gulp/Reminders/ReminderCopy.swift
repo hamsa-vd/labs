@@ -62,7 +62,7 @@ enum ReminderCopy {
 
     private static let general: [(String, String)] = [
         ("Sip o'clock 💧", "Gulp says: {amount} now, please."),
-        ("Your droplet is thirsty", "A quick {amount} keeps Gulp bouncing."),
+        ("Your whale is thirsty", "A quick {amount} keeps Gulp splashing."),
         ("Hydration break!", "Stretch, breathe, drink {amount}."),
         ("Glug glug time 🥤", "Time for {amount} of the good stuff."),
         ("Refill reminder", "Top up with {amount} — your brain will thank you."),

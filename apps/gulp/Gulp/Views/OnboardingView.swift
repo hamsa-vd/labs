@@ -10,19 +10,18 @@ struct OnboardingView: View {
         ZStack {
             BubbleBackground()
             switch step {
-            case 0: welcome.bubbleLens()
-            case 1: aboutYou // text fields are UIKit-backed; a layer effect can't render them
-            default: reminders.bubbleLens()
+            case 0: welcome
+            case 1: aboutYou
+            default: reminders
             }
         }
-        .bubbleField()
         .animation(.spring(response: 0.5, dampingFraction: 0.85), value: step)
     }
 
     private var welcome: some View {
         VStack(spacing: 24) {
             Spacer()
-            DropletMascot(progress: demoProgress, size: 200)
+            WhaleMascot(progress: demoProgress, size: 240)
                 .task {
                     // Little "fill me up" demo
                     for target in [0.35, 0.7, 1.0] {
@@ -69,7 +68,7 @@ struct OnboardingView: View {
         VStack(spacing: 24) {
             Spacer()
             ZStack {
-                DropletMascot(progress: 0.6, size: 150)
+                WhaleMascot(progress: 0.6, size: 180)
                 Image(systemName: "bell.badge.fill")
                     .font(.system(size: 40))
                     .symbolRenderingMode(.multicolor)

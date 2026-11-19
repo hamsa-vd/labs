@@ -99,60 +99,78 @@ struct GulpWidgetView: View {
     }
 
     private var small: some View {
-        VStack(spacing: 4) {
-            HStack(alignment: .top) {
-                DropletMascot(progress: entry.progress, size: 52, animated: false)
-                Spacer()
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 4) {
+                WhaleMascot(progress: entry.progress, size: 56, animated: false)
+                Spacer(minLength: 0)
                 VStack(alignment: .trailing, spacing: 0) {
                     Text(Volume.liters(entry.total))
-                        .font(.system(size: 28, weight: .heavy, design: .rounded))
+                        .font(.display(28, .black))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
                     Text("of \(Volume.liters(entry.goal)) L")
-                        .font(.system(.caption2, design: .rounded, weight: .semibold))
-                        .foregroundStyle(Theme.ink.opacity(0.6))
+                        .font(.display(13, .heavy))
+                        .foregroundStyle(Theme.muted)
                 }
             }
-            Spacer(minLength: 0)
-            Button(intent: AddWaterIntent(amountML: entry.quick.first ?? 250)) {
-                Label("+\(Volume.format(entry.quick.first ?? 250))", systemImage: "drop.fill")
-                    .font(.system(.caption, design: .rounded, weight: .bold))
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(Theme.waterBottom)
+            Spacer(minLength: 4)
+            Text(remainingText)
+                .font(.text(12, .medium))
+                .foregroundStyle(Theme.muted)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            addButton(entry.quick.first ?? 250, height: 38)
+                .padding(.top, 6)
         }
         .foregroundStyle(Theme.ink)
-        .containerBackground(for: .widget) { Theme.sky }
+        .containerBackground(for: .widget) { Theme.bg }
     }
 
     private var medium: some View {
         HStack(spacing: 14) {
-            DropletMascot(progress: entry.progress, size: 78, animated: false)
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .firstTextBaseline, spacing: 3) {
+            WhaleMascot(progress: entry.progress, size: 112, animated: false)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
                     Text(Volume.liters(entry.total))
-                        .font(.system(size: 30, weight: .heavy, design: .rounded))
-                    Text("/ \(Volume.liters(entry.goal)) L")
-                        .font(.system(.subheadline, design: .rounded, weight: .bold))
-                        .foregroundStyle(Theme.ink.opacity(0.55))
+                        .font(.display(32, .black))
+                    Text(" / \(Volume.liters(entry.goal)) L")
+                        .font(.display(15, .heavy))
+                        .foregroundStyle(Theme.muted)
                 }
-                Text(entry.remaining == 0 ? "Goal reached 🎉" : "\(Volume.format(entry.remaining)) to go")
-                    .font(.system(.caption, design: .rounded, weight: .semibold))
-                    .foregroundStyle(Theme.ink.opacity(0.7))
+                Text(remainingText)
+                    .font(.text(12, .medium))
+                    .foregroundStyle(Theme.muted)
+                    .padding(.top, 2)
+                Spacer(minLength: 8)
                 HStack(spacing: 6) {
                     ForEach(entry.quick, id: \.self) { ml in
-                        Button(intent: AddWaterIntent(amountML: ml)) {
-                            Text("+\(Volume.format(ml))")
-                                .font(.system(.caption2, design: .rounded, weight: .bold))
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(Theme.waterBottom)
+                        addButton(ml, height: 36, plain: ml != entry.quick.first)
                     }
                 }
             }
         }
         .foregroundStyle(Theme.ink)
-        .containerBackground(for: .widget) { Theme.sky }
+        .containerBackground(for: .widget) { Theme.bg }
+    }
+
+    private var remainingText: String {
+        entry.remaining == 0 ? "Goal reached!" : "\(Volume.format(entry.remaining)) to go"
+    }
+
+    /// The app's primary button, shrunk: blue for the first amount, white for the others.
+    private func addButton(_ ml: Int, height: CGFloat, plain: Bool = false) -> some View {
+        Button(intent: AddWaterIntent(amountML: ml)) {
+            Text("+\(Volume.format(ml))")
+                .font(.display(14, .black))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity)
+                .frame(height: height)
+                .foregroundStyle(plain ? Theme.ink : Theme.primaryInk)
+                .background(plain ? Theme.surface : Theme.primary,
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.plain)
     }
 
     private var circular: some View {
