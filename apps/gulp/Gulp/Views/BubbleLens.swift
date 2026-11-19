@@ -251,9 +251,9 @@ private struct BubbleFieldModifier: ViewModifier {
                     }
             )
             .coordinateSpace(.named(BubbleField.space))
-            .sensoryFeedback(.impact(weight: .light, intensity: 0.5), trigger: wobbles)
-            .sensoryFeedback(.impact(weight: .medium), trigger: pops)
-            .sensoryFeedback(.impact(flexibility: .soft), trigger: splits)
+            .haptic(.impact(weight: .light, intensity: 0.5), trigger: wobbles)
+            .haptic(.impact(weight: .medium), trigger: pops)
+            .haptic(.impact(flexibility: .soft), trigger: splits)
             .onAppear {
                 onScreen = true
                 BubbleClock.resume()
@@ -269,9 +269,9 @@ private struct BubbleFieldModifier: ViewModifier {
 
     private func react(_ reaction: BubbleField.Reaction) {
         switch reaction {
-        case .wobbled: wobbles += 1
-        case .popped: pops += 1
-        case .split: splits += 1
+        case .wobbled: wobbles += 1; Sound.bubbleWobble.play()
+        case .popped: pops += 1; Sound.bubblePop.play()
+        case .split: splits += 1; Sound.bubbleSplit.play()
         }
     }
 

@@ -64,12 +64,13 @@ Nothing here costs more than what you already pay (the Apple Developer Program, 
 > Say “Hey Siri, record 500 ml of water” and you're done. Gulp works out how much you need, reminds you through the day and cheers you on.
 
 **Description**
-> Meet Gulp, the little water droplet who fills up as you drink.
+> Meet Gulp, the little whale who fills up with water as you drink.
 >
 > LOG IN A SECOND
 > • “Hey Siri, record water” or “I drank water” logs your usual amount, hands-free
 > • “Record 500 ml of water”, “I drank half a litre of water”, or “Record a custom amount” and Siri asks how much
 > • One-tap buttons, Home Screen and Lock Screen widgets, and Apple Watch
+> • Logged one by mistake? Ungulp takes it back
 >
 > A GOAL THAT FITS YOU
 > • Your daily goal from your height, weight, age, activity and climate
@@ -83,8 +84,8 @@ Nothing here costs more than what you already pay (the Apple Developer Program, 
 > • Optional AI-written messages, so reminders never get stale
 >
 > NEVER BORING
-> • An animated mascot with moods, bubbles, confetti and streaks
-> • A weekly chart of how you're doing
+> • A playful whale with moods, bubbles you can pop, confetti and streaks
+> • Today, week, month and year charts of how you're doing
 >
 > PRIVATE BY DESIGN
 > No account, no ads, no tracking. Your drinks and body details stay on your iPhone.
@@ -122,7 +123,7 @@ These answers match `Shared/PrivacyInfo.xcprivacy`.
 ### App Review Information → Notes
 
 > Gulp has no login. Everything works offline except two optional features, both off by default:
-> 1. Hot-day boost (Settings → Smart goal) uses approximate location and Apple WeatherKit.
+> 1. Hot-day boost (Settings → Adjust my goal → Hot days) uses approximate location and Apple WeatherKit.
 > 2. AI-written reminder messages (Settings → Gulp AI). Turning it on shows a consent prompt that names the data sent and the AI provider (Cloudflare Workers AI). No Apple Health data, location or personal details are ever sent to the AI.
 >
 > Siri: say “Record water in Gulp”, “Record 500 ml of water”, “I drank 500 ml of water” or “Record a custom amount of water”.

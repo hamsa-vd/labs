@@ -12,6 +12,12 @@ struct HomeView: View {
     @State private var burst = 0
     /// Bumped on every tap of the whale: plays the wiggle and ripples.
     @State private var poke = 0
+    /// Counts wiggles (not turns), to tap the phone with each one.
+    @State private var wiggles = 0
+    /// Counts drinks taken back, to tap the phone for each.
+    @State private var ungulps = 0
+    /// Bumped when the goal is reached: the whale breathes in and blows.
+    @State private var blows = 0
     @State private var excited = false
     /// Recent taps on the whale: three in quick succession turn it round to face you.
     @State private var whaleTaps: [Date] = []
@@ -25,7 +31,10 @@ struct HomeView: View {
     @State private var wavesStop: Date?
 
     private enum WhalePose { case side, spinning, facing }
-    @State private var showerStart: Date?
+    /// When the spout of water leaves the blowhole, while it's showing.
+    @State private var blowStart: Date?
+    /// How much of its water the whale has blown out (0–0.4), shown as a dip in its water level.
+    @State private var blown = 0.0
     /// The "Added 250 ml · Undo" or "Ungulped 250 ml · Undo" bar.
     @State private var toast: Toast?
 
@@ -57,15 +66,31 @@ struct HomeView: View {
         }
         .background(BubbleBackground())
         .foregroundStyle(Theme.ink)
-        .overlay {
-            if let showerStart { DropShower(start: showerStart).id(showerStart) }
+        .overlayPreferenceValue(BlowholeKey.self) { whale in
+            if let blowStart, let whale {
+                GeometryReader { g in
+                    let r = g[whale]
+                    // The blowhole, in the whale artwork's 240×196 units: on top of the head.
+                    WhaleSpout(start: blowStart, origin: CGPoint(x: r.minX + r.width * (whaleTurn > 90 ? 128 : 150) / 240,
+                                                                 y: r.minY + r.height * 40 / 196),
+                               whale: r)
+                }
+                .id(blowStart)
+            }
         }
         .sheet(item: $customLog) { req in LogSheet(suggestedML: req.suggestedML) }
+        .task { Sound.preload() }
         .onChange(of: store.lastLogged) { _, entry in
             guard let entry else { return }
             celebrate(entry)
         }
-        .sensoryFeedback(.impact(weight: .light), trigger: store.lastLogged)
+        .haptic(.impact(weight: .light), trigger: store.lastLogged)
+        .haptic(.impact(weight: .light, intensity: 0.7), trigger: wiggles)
+        .haptic(.impact(weight: .light, intensity: 0.6), trigger: ungulps)
+        // A warning buzz the moment today goes past the healthy range (not when it drops back).
+        .sensoryFeedback(trigger: store.isOverLimitToday) { _, over in
+            over && store.settings.haptics ? .warning : nil
+        }
     }
 
     // MARK: Header
@@ -110,10 +135,31 @@ struct HomeView: View {
                     Ripple(trigger: poke, delay: 0, lineWidth: 3)
                     Ripple(trigger: poke, delay: 0.18, lineWidth: 2)
                     if let wavesStart { FlowingRings(start: wavesStart, stop: wavesStop) }
-                    WhaleMascot(progress: store.todayProgress, size: 230, gulping: gulping,
-                                excited: excited || whalePose != .side, turn: whaleTurn)
+                    WhaleMascot(progress: min(store.todayProgress, 1) - blown, size: 230, gulping: gulping,
+                                excited: excited || whalePose != .side, overfull: store.isOverLimitToday,
+                                turn: whaleTurn)
                         .animation(reduceMotion ? nil : .timingCurve(0.2, 0.8, 0.2, 1, duration: 0.9),
                                    value: store.todayProgress)
+                        .anchorPreference(key: BlowholeKey.self, value: .bounds) { $0 }
+                        // Goal reached: squashes down to breathe in, then stretches up as it blows.
+                        .keyframeAnimator(initialValue: Jiggle(), trigger: blows) { content, j in
+                            content.scaleEffect(x: j.width, y: j.height, anchor: .bottom)
+                        } keyframes: { _ in
+                            KeyframeTrack(\.width) {
+                                CubicKeyframe(1.12, duration: Self.breathIn)
+                                CubicKeyframe(0.9, duration: 0.1)
+                                CubicKeyframe(1.06, duration: 0.16)
+                                CubicKeyframe(0.97, duration: 0.16)
+                                CubicKeyframe(1, duration: 0.2)
+                            }
+                            KeyframeTrack(\.height) {
+                                CubicKeyframe(0.86, duration: Self.breathIn)
+                                CubicKeyframe(1.16, duration: 0.1)
+                                CubicKeyframe(0.94, duration: 0.16)
+                                CubicKeyframe(1.03, duration: 0.16)
+                                CubicKeyframe(1, duration: 0.2)
+                            }
+                        }
                         // A jelly wiggle: squashes wide, springs up tall, wobbles side to side and settles.
                         .keyframeAnimator(initialValue: Jiggle(), trigger: poke) { content, j in
                             content
@@ -169,11 +215,10 @@ struct HomeView: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(Volume.format(store.todayTotal)) of \(Volume.format(store.dailyGoalML))")
 
-            Text(store.remainingToday == 0
-                 ? "Goal reached. Lovely work!"
-                 : "\(Volume.format(store.remainingToday)) to go")
-                .font(.text(16, .medium))
-                .foregroundStyle(Theme.muted)
+            Text(statusLine)
+                .font(.text(16, store.isOverLimitToday ? .semibold : .medium))
+                .foregroundStyle(store.isOverLimitToday ? Theme.over : Theme.muted)
+                .multilineTextAlignment(.center)
                 .padding(.top, 6)
 
             // With nothing to ungulp the space stays, empty, so the Pace card never jumps up.
@@ -201,6 +246,14 @@ struct HomeView: View {
             }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    /// Under the total: how much is left, or where you are in the healthy range.
+    private var statusLine: String {
+        let limit = Volume.format(store.dailyLimitML)
+        if store.isOverLimitToday { return "Over your \(limit) limit. Give the whale a break!" }
+        if store.remainingToday == 0 { return "Goal reached. Up to \(limit) is fine today." }
+        return "\(Volume.format(store.remainingToday)) to go"
     }
 
     /// "Ungulp 250 ml · 12:05": takes back the latest drink.
@@ -236,12 +289,16 @@ struct HomeView: View {
         TimelineView(.everyMinute) { ctx in
             let now = ctx.date
             let goal = max(store.dailyGoalML, 1)
+            let limit = max(store.dailyLimitML, goal)
             let total = store.todayTotal
+            let over = store.isOverLimitToday
             let expected = ReminderScheduler.expectedByNow(store: store, now: now)
             let diff = Double(total) - expected
             let rounded = Int((abs(diff) / 10).rounded()) * 10
             let (paceText, paceColor): (String, Color) =
-                diff >= 50 ? ("\(Volume.format(rounded)) ahead", Theme.ahead)
+                over ? ("\(Volume.format(total - limit)) over the limit", Theme.over)
+                : total >= goal ? ("In your healthy range", Theme.ahead)
+                : diff >= 50 ? ("\(Volume.format(rounded)) ahead", Theme.ahead)
                 : diff <= -50 ? ("\(Volume.format(rounded)) behind", Theme.behind)
                 : ("On pace", Theme.ahead)
 
@@ -255,22 +312,52 @@ struct HomeView: View {
                         .font(.text(14, .semibold))
                         .foregroundStyle(paceColor)
                 }
+                // The bar runs to the top of the healthy range; the stretch from the goal to
+                // there is shaded, and the whole fill turns red once you're past it.
                 GeometryReader { bar in
                     let w = bar.size.width
+                    let x = { (ml: Double) in w * min(ml / Double(limit), 1) }
                     ZStack(alignment: .leading) {
-                        Capsule().fill(Theme.track)
-                        Capsule().fill(Theme.primary)
-                            .frame(width: w * min(Double(total) / Double(goal), 1))
-                            .animation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.9), value: total)
+                        ZStack(alignment: .leading) {
+                            Theme.track
+                            Theme.primary.opacity(0.16)
+                                .frame(width: w - x(Double(goal)))
+                                .offset(x: x(Double(goal)))
+                            Capsule().fill(over ? Theme.over : Theme.primary)
+                                .frame(width: x(Double(total)))
+                                .animation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.9), value: total)
+                            // The goal: where the range starts.
+                            Theme.surface
+                                .frame(width: 2)
+                                .offset(x: x(Double(goal)) - 1)
+                        }
+                        .clipShape(Capsule())
                         RoundedRectangle(cornerRadius: 2)
                             .fill(Theme.ink)
                             .frame(width: 3, height: 20)
-                            .offset(x: w * min(expected / Double(goal), 1) - 1.5)
+                            .offset(x: x(expected) - 1.5)
                     }
                 }
                 .frame(height: 10)
                 .padding(.top, 12)
                 .accessibilityHidden(true)
+
+                // "2.6 L goal" under the goal mark, "3.9 L max" at the end of the bar.
+                GeometryReader { row in
+                    let w = row.size.width
+                    let goalX = w * min(Double(goal) / Double(limit), 1)
+                    Text("\(Volume.format(goal)) goal")
+                        .fixedSize()
+                        .alignmentGuide(.leading) { d in d.width / 2 - goalX }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text("\(Volume.format(limit)) max")
+                        .foregroundStyle(over ? Theme.over : Theme.muted)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+                .font(.text(12, .semibold))
+                .foregroundStyle(Theme.muted)
+                .frame(height: 16)
+                .padding(.top, 12)
 
                 Text(nextReminderText(now: now))
                     .font(.text(14))
@@ -284,6 +371,7 @@ struct HomeView: View {
     }
 
     private func nextReminderText(now: Date) -> String {
+        if store.isOverLimitToday { return "That's plenty for today. Ease off for now." }
         if store.remainingToday == 0 { return "No more reminders today" }
         guard store.settings.reminders.enabled else { return "Reminders are off" }
         guard let next = ReminderScheduler.nextToday(store: store, now: now) else { return "No more reminders today" }
@@ -395,6 +483,7 @@ struct HomeView: View {
         }
 
         if whalePose == .facing {
+            wiggle()
             turnBackLater()
             return
         }
@@ -403,7 +492,14 @@ struct HomeView: View {
         if whaleTaps.count >= 3 {
             whaleTaps = []
             turnToFace()
+        } else {
+            wiggle()
         }
+    }
+
+    private func wiggle() {
+        wiggles += 1
+        Sound.whaleWiggle.play()
     }
 
     private static let spin = Animation.spring(response: 0.55, dampingFraction: 0.8)
@@ -414,6 +510,8 @@ struct HomeView: View {
     private func turnToFace() {
         whalePose = .spinning
         withAnimation(Self.spin) { whaleTurn = 180 }
+        Sound.whaleTurn.play()
+        HapticPattern.whaleTurn.play()
         wavesStart = .now
         wavesStop = nil
         Task {
@@ -455,6 +553,8 @@ struct HomeView: View {
         show(Toast(entry: entry))
         let before = store.todayTotal - entry.amountML
         let reached = before < store.dailyGoalML && store.todayTotal >= store.dailyGoalML
+        Sound.gulp.play()
+        if reached { blowWater() }
         guard !reduceMotion else { return }
         gulping = true
         burst += 1
@@ -463,13 +563,29 @@ struct HomeView: View {
             try? await Task.sleep(for: .milliseconds(900))
             if burst == drink { gulping = false }
         }
-        if reached {
-            Task {
-                try? await Task.sleep(for: .milliseconds(400))
-                showerStart = .now
-                try? await Task.sleep(for: .seconds(3.4))
-                showerStart = nil
-            }
+    }
+
+    /// How long the whale breathes in before it blows (the sound starts with the same breath).
+    private static let breathIn = 0.25
+
+    /// Goal reached: after the gulp, the whale breathes in and blows its water out of the blowhole.
+    /// The sound and the rumble play with Reduce Motion on too; the animation doesn't.
+    private func blowWater() {
+        Task {
+            try? await Task.sleep(for: .milliseconds(400))
+            Sound.goal.play()
+            HapticPattern.whaleBlow.play()
+            guard !reduceMotion else { return }
+            blows += 1
+            let start = Date.now.addingTimeInterval(Self.breathIn)
+            blowStart = start
+            try? await Task.sleep(for: .seconds(Self.breathIn))
+            // The water inside drops as it's blown out, then the whale fills back up.
+            withAnimation(.easeOut(duration: 0.7)) { blown = 0.4 }
+            try? await Task.sleep(for: .seconds(1.1))
+            withAnimation(.easeInOut(duration: 1.2)) { blown = 0 }
+            try? await Task.sleep(for: .seconds(WhaleSpout.duration - 1.1))
+            if blowStart == start { blowStart = nil }
         }
     }
 
@@ -484,7 +600,13 @@ struct HomeView: View {
 
     private func remove(_ entry: DrinkEntry) {
         withAnimation { store.delete(entry) }
+        tookBack()
         show(Toast(entry: entry, removed: true))
+    }
+
+    private func tookBack() {
+        ungulps += 1
+        Sound.ungulp.play()
     }
 
     private func undo(_ toast: Toast) {
@@ -495,6 +617,7 @@ struct HomeView: View {
                 store.insertIfMissing(toast.entry)
             } else {
                 store.delete(toast.entry)
+                tookBack()
             }
         }
     }

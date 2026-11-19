@@ -49,7 +49,8 @@ struct HistoryView: View {
         .scrollIndicators(.hidden)
         .contentMargins(.top, 0, for: .scrollContent)
         .background(BubbleBackground())
-        .sensoryFeedback(.selection, trigger: range)
+        .haptic(.selection, trigger: range)
+        .haptic(.selection, trigger: monthOffset)
         .sheet(item: $editing) { entry in
             LogSheet(suggestedML: entry.amountML, editing: entry)
         }
@@ -296,6 +297,7 @@ struct HistoryView: View {
     @ViewBuilder private func actions(for entry: DrinkEntry) -> some View {
         Button(role: .destructive) {
             withAnimation { store.delete(entry) }
+            Sound.ungulp.play()
         } label: {
             Label("Delete", systemImage: "trash")
         }
@@ -341,6 +343,8 @@ struct HistoryBar: Identifiable {
     let label: String?
     let longLabel: String
     var met: Bool { goal > 0 && ml >= goal }
+    /// More than the healthy range for that day.
+    var over: Bool { goal > 0 && HydrationCalculator.isOverLimit(total: ml, goal: goal) }
 }
 
 struct HistoryData {
@@ -515,18 +519,18 @@ struct HistoryChart: View {
             labels
                 .padding(.top, 8)
         }
-        .sensoryFeedback(.selection, trigger: index)
+        .haptic(.selection, trigger: index)
     }
 
     // MARK: Header
 
     private var header: some View {
-        let label: String, value: String, met: Bool
+        let label: String, value: String, met: Bool, over: Bool
         if let index {
             let p = data.points[index]
-            (label, value, met) = (p.longLabel, valueText(p), p.met)
+            (label, value, met, over) = (p.longLabel, valueText(p), p.met, p.over)
         } else {
-            (label, value, met) = ("Today", "\(Volume.format(data.dayTotal)) so far", false)
+            (label, value, met, over) = ("Today", "\(Volume.format(data.dayTotal)) so far", false, false)
         }
         return HStack(alignment: .firstTextBaseline) {
             Text(label)
@@ -534,7 +538,7 @@ struct HistoryChart: View {
             Spacer()
             Text(value)
                 .font(.display(18, .black))
-                .foregroundStyle(met ? Theme.primary : Theme.ink)
+                .foregroundStyle(over ? Theme.over : met ? Theme.primary : Theme.ink)
                 .contentTransition(.numericText())
         }
         .accessibilityElement(children: .combine)
@@ -544,6 +548,7 @@ struct HistoryChart: View {
         if data.range == .today { return Volume.format(p.ml) }
         if data.range == .year { return p.ml > 0 ? Volume.format(p.ml) + " a day" : "No drinks" }
         let amount = Volume.format(p.ml)
+        if p.over { return amount + " · over the limit" }
         if p.met { return amount + " · goal met" }
         if p.isCurrent { return amount + " so far" }
         return amount
@@ -561,7 +566,20 @@ struct HistoryChart: View {
         Self.plotHeight * (1 - min(Double(ml) / top, 1))
     }
 
+    /// The top of the healthy range, faint and red: above it a day turns red.
+    private var limitML: Int { HydrationCalculator.upperLimitML(forGoal: data.goalML) }
+
     @ViewBuilder private var goalLine: some View {
+        if data.goalML > 0 {
+            let limitY = y(limitML)
+            Path { p in
+                p.move(to: CGPoint(x: 0, y: limitY))
+                p.addLine(to: CGPoint(x: 10_000, y: limitY))
+            }
+            .stroke(Theme.over.opacity(0.45), style: StrokeStyle(lineWidth: 1.5, dash: [3, 4]))
+            .frame(height: Self.plotHeight)
+            .clipped()
+        }
         if data.goalML > 0 {
             let goalY = y(data.goalML)
             Path { p in
@@ -576,6 +594,20 @@ struct HistoryChart: View {
 
     /// On top of the bars or line, with a backing, so nothing hides it.
     @ViewBuilder private var goalLabel: some View {
+        if data.goalML > 0 {
+            Text("Max \(Volume.format(limitML))")
+                .font(.text(11, .semibold))
+                .foregroundStyle(Theme.over)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1)
+                .background(Theme.surface.opacity(0.9), in: Capsule())
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: Self.plotHeight, alignment: .top)
+                // Just under its line, so it never rides up into the header when the line is near the top.
+                .offset(y: y(limitML) + 3)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
         if data.goalML > 0 {
             Text("Goal \(Volume.format(data.goalML))")
                 .font(.text(11, .semibold))
@@ -611,6 +643,7 @@ struct HistoryChart: View {
     private func barView(_ p: HistoryBar, on: Bool) -> some View {
         let height = p.ml > 0 ? max(Self.plotHeight - y(p.ml), 6) : 4
         let color = p.ml == 0 ? Theme.track
+            : p.over ? Theme.over
             : (p.goal == 0 || p.met) ? Theme.barMet : (p.isCurrent ? Theme.barToday : Theme.barMissed)
         let radius = min(barRadius, height / 2)
         return RoundedRectangle(cornerRadius: radius, style: .continuous)
@@ -685,14 +718,24 @@ struct HistoryChart: View {
                     curve(runs[r], width: w)
                         .stroke(Theme.primary, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
                 }
-                // Dots: every month on Year; on Month only where a day stands alone.
+                // Red wherever the line climbs above the healthy range.
+                if data.goalML > 0 {
+                    ForEach(runs.indices, id: \.self) { r in
+                        curve(runs[r], width: w)
+                            .stroke(Theme.over, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+                    }
+                    .mask(alignment: .top) { Rectangle().frame(height: max(y(limitML), 0)) }
+                }
+                // Dots: every month on Year; on Month where a day stands alone, and always
+                // in red where a day (or a month's average) went over the healthy range.
                 ForEach(runs.indices, id: \.self) { r in
                     let run = runs[r]
-                    if !area || run.count == 1 {
-                        ForEach(run, id: \.self) { i in
+                    ForEach(run, id: \.self) { i in
+                        let over = data.points[i].over
+                        if !area || run.count == 1 || over {
                             Circle()
-                                .fill(Theme.primary)
-                                .frame(width: 8, height: 8)
+                                .fill(over ? Theme.over : Theme.primary)
+                                .frame(width: over ? 9 : 8, height: over ? 9 : 8)
                                 .position(x: x(i, width: w), y: y(data.points[i].ml))
                         }
                     }
@@ -829,11 +872,13 @@ private struct DayRow: View {
     let goal: Int
     let isToday: Bool
 
+    private var over: Bool { HydrationCalculator.isOverLimit(total: ml, goal: goal) }
+
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: ml >= goal ? "checkmark" : "drop.fill")
+            Image(systemName: over ? "exclamationmark" : ml >= goal ? "checkmark" : "drop.fill")
                 .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(Theme.primary)
+                .foregroundStyle(over ? Theme.over : Theme.primary)
                 .frame(width: 36, height: 36)
                 .background(Theme.chip, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .accessibilityHidden(true)
@@ -841,14 +886,15 @@ private struct DayRow: View {
                 Text(isToday ? "Today" : day.formatted(.dateTime.weekday(.abbreviated).day()))
                     .font(.display(17, .heavy))
                     .foregroundStyle(Theme.ink)
-                Text(ml >= goal ? "Goal met" : "\(Volume.format(max(goal - ml, 0))) short of the goal")
-                    .font(.text(13))
-                    .foregroundStyle(Theme.muted)
+                Text(over ? "\(Volume.format(ml - HydrationCalculator.upperLimitML(forGoal: goal))) over the limit"
+                     : ml >= goal ? "Goal met" : "\(Volume.format(max(goal - ml, 0))) short of the goal")
+                    .font(.text(13, over ? .semibold : .regular))
+                    .foregroundStyle(over ? Theme.over : Theme.muted)
             }
             Spacer()
             Text(Volume.format(ml))
                 .font(.text(15, .semibold))
-                .foregroundStyle(Theme.ink)
+                .foregroundStyle(over ? Theme.over : Theme.ink)
             Image(systemName: "chevron.right")
                 .font(.system(size: 12, weight: .bold))
                 .foregroundStyle(Theme.muted)

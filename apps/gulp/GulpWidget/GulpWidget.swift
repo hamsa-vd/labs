@@ -40,6 +40,7 @@ struct GulpEntry: TimelineEntry {
 
     var progress: Double { Double(total) / Double(max(goal, 1)) }
     var remaining: Int { max(goal - total, 0) }
+    var overLimit: Bool { HydrationCalculator.isOverLimit(total: total, goal: goal) }
 
     static let sample = GulpEntry(date: .now, total: 1250, goal: 2600, quick: [250, 500, 750], lastDrink: .now)
 }
@@ -101,7 +102,7 @@ struct GulpWidgetView: View {
     private var small: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 4) {
-                WhaleMascot(progress: entry.progress, size: 56, animated: false)
+                WhaleMascot(progress: entry.progress, size: 56, animated: false, overfull: entry.overLimit)
                 Spacer(minLength: 0)
                 VStack(alignment: .trailing, spacing: 0) {
                     Text(Volume.liters(entry.total))
@@ -128,7 +129,7 @@ struct GulpWidgetView: View {
 
     private var medium: some View {
         HStack(spacing: 14) {
-            WhaleMascot(progress: entry.progress, size: 112, animated: false)
+            WhaleMascot(progress: entry.progress, size: 112, animated: false, overfull: entry.overLimit)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .firstTextBaseline, spacing: 0) {
                     Text(Volume.liters(entry.total))

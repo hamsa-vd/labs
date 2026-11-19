@@ -22,6 +22,7 @@ final class PhoneSync: NSObject, WCSessionDelegate {
             "today": today,
             "goal": store.dailyGoalML,
             "quick": store.settings.quickAddOptions,
+            "haptics": store.settings.haptics,
             "sent": Date.now.timeIntervalSince1970,
         ]
         try? session.updateApplicationContext(context)

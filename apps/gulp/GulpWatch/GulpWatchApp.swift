@@ -23,17 +23,19 @@ struct WatchHomeView: View {
     var body: some View {
         let quick = store.settings.quickAddOptions
         let first = quick.first ?? 250
+        let over = store.isOverLimitToday
         ScrollView {
             VStack(spacing: 0) {
                 ZStack {
-                    WatchRing(progress: store.todayProgress)
-                    WatchWhale()
+                    WatchRing(total: store.todayTotal, goal: store.dailyGoalML, limit: store.dailyLimitML)
+                    WatchWhale(overfull: over)
                         .frame(width: 58, height: 47)
                         .offset(y: 2)
                 }
                 .frame(width: 92, height: 92)
                 .accessibilityElement()
-                .accessibilityLabel("\(Int((store.todayProgress * 100).rounded())) percent of today's goal")
+                .accessibilityLabel(over ? "Over today's healthy limit"
+                                    : "\(Int((store.todayProgress * 100).rounded())) percent of today's goal")
 
                 HStack(alignment: .firstTextBaseline, spacing: 0) {
                     Text(Volume.liters(store.todayTotal))
@@ -45,9 +47,10 @@ struct WatchHomeView: View {
                 }
                 .padding(.top, 6)
 
-                Text(store.remainingToday == 0 ? "Goal reached. Lovely work!" : "\(Volume.format(store.remainingToday)) to go")
-                    .font(.text(12))
-                    .foregroundStyle(Theme.muted)
+                Text(statusLine)
+                    .font(.text(12, over ? .semibold : .regular))
+                    .foregroundStyle(over ? Theme.over : Theme.muted)
+                    .multilineTextAlignment(.center)
                     .padding(.top, 2)
 
                 Button { log(first) } label: {
@@ -77,7 +80,8 @@ struct WatchHomeView: View {
                     .font(.display(30, .black))
                     .focusable()
                     .digitalCrownRotation($customML, from: 50, through: 1500, by: 50,
-                                          sensitivity: .medium, isContinuous: false, isHapticFeedbackEnabled: true)
+                                          sensitivity: .medium, isContinuous: false,
+                                          isHapticFeedbackEnabled: store.settings.haptics)
                 Text("Turn the crown")
                     .font(.text(12))
                     .foregroundStyle(Theme.muted)
@@ -90,32 +94,67 @@ struct WatchHomeView: View {
         }
     }
 
+    /// How much is left, or where today sits in the healthy range.
+    private var statusLine: String {
+        let limit = Volume.format(store.dailyLimitML)
+        if store.isOverLimitToday { return "Over your \(limit) limit" }
+        if store.remainingToday == 0 { return "Goal reached · up to \(limit) is fine" }
+        return "\(Volume.format(store.remainingToday)) to go"
+    }
+
+    /// Logs a drink with a rising tap on the wrist, the bigger "success" one when it reaches the goal,
+    /// or a warning when it goes past the healthy range. The iPhone's Settings › Haptics turns them off.
     private func log(_ ml: Int) {
+        let before = store.todayTotal
+        let wasOver = store.isOverLimitToday
         let entry = store.log(ml, source: .watch)
         WatchSync.shared.send(entry)
-        WKInterfaceDevice.current().play(.success)
+        guard store.settings.haptics else { return }
+        let reached = before < store.dailyGoalML && store.todayTotal >= store.dailyGoalML
+        let wentOver = !wasOver && store.isOverLimitToday
+        WKInterfaceDevice.current().play(wentOver ? .failure : reached ? .success : .directionUp)
     }
 }
 
-/// Today's progress as a ring, filling clockwise from the top.
+/// Today's progress as a ring, filling clockwise from the top round to the top of the healthy
+/// range. The stretch from the goal to there is shaded, with a gap at the goal, and the fill
+/// turns red once you're past it.
 private struct WatchRing: View {
-    var progress: Double
+    var total: Int
+    var goal: Int
+    var limit: Int
 
     var body: some View {
+        let top = Double(max(limit, goal, 1))
+        let goalAt = min(Double(goal) / top, 1)
+        let fill = min(max(Double(total) / top, 0), 1)
+        let over = total > limit
         ZStack {
             Circle().stroke(Color(hex: 0x14294A), lineWidth: 8)
             Circle()
-                .trim(from: 0, to: min(max(progress, 0), 1))
-                .stroke(Theme.primary, style: StrokeStyle(lineWidth: 8, lineCap: .round))
+                .trim(from: goalAt, to: 1)
+                .stroke(Theme.primary.opacity(0.5), lineWidth: 8)
                 .rotationEffect(.degrees(-90))
-                .animation(.easeInOut(duration: 0.8), value: progress)
+            Circle()
+                .trim(from: 0, to: fill)
+                .stroke(over ? Theme.over : Theme.primary, style: StrokeStyle(lineWidth: 8, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .animation(.easeInOut(duration: 0.8), value: fill)
+            // The goal: a small gap in the ring.
+            Circle()
+                .trim(from: goalAt - 0.006, to: goalAt + 0.006)
+                .stroke(Color.black, lineWidth: 10)
+                .rotationEffect(.degrees(-90))
         }
         .padding(4)
     }
 }
 
 /// The small, solid whale that sits inside the ring (a simpler cut of the phone's mascot).
+/// Past the healthy range it squeezes its eye shut and its smile goes wobbly.
 private struct WatchWhale: View {
+    var overfull = false
+
     var body: some View {
         Canvas { gc, size in
             gc.scaleBy(x: size.width / 240, y: size.height / 196)
@@ -140,11 +179,27 @@ private struct WatchWhale: View {
             gc.fill(body, with: .color(Theme.primary))
 
             let eyeInk = Color(hex: 0x0B3A8C)
-            gc.fill(Path(ellipseIn: CGRect(x: 161, y: 91, width: 22, height: 22)), with: .color(eyeInk))
-            var smile = Path()
-            smile.move(to: CGPoint(x: 188, y: 128))
-            smile.addQuadCurve(to: CGPoint(x: 213, y: 126), control: CGPoint(x: 200, y: 144))
-            gc.stroke(smile, with: .color(eyeInk), style: StrokeStyle(lineWidth: 8, lineCap: .round))
+            let line = StrokeStyle(lineWidth: 8, lineCap: .round, lineJoin: .round)
+            if overfull {
+                var eye = Path()
+                eye.move(to: CGPoint(x: 163, y: 92)); eye.addLine(to: CGPoint(x: 182, y: 102))
+                eye.addLine(to: CGPoint(x: 163, y: 112))
+                gc.stroke(eye, with: .color(eyeInk), style: line)
+                gc.fill(Path(ellipseIn: CGRect(x: 166, y: 118, width: 22, height: 13)), with: .color(Theme.queasy.opacity(0.85)))
+                var mouth = Path()
+                mouth.move(to: CGPoint(x: 186, y: 132))
+                for i in 0..<3 {
+                    let x = 186 + CGFloat(i) * 9
+                    mouth.addQuadCurve(to: CGPoint(x: x + 9, y: 132), control: CGPoint(x: x + 4.5, y: i % 2 == 0 ? 124 : 140))
+                }
+                gc.stroke(mouth, with: .color(eyeInk), style: line)
+            } else {
+                gc.fill(Path(ellipseIn: CGRect(x: 161, y: 91, width: 22, height: 22)), with: .color(eyeInk))
+                var smile = Path()
+                smile.move(to: CGPoint(x: 188, y: 128))
+                smile.addQuadCurve(to: CGPoint(x: 213, y: 126), control: CGPoint(x: 200, y: 144))
+                gc.stroke(smile, with: .color(eyeInk), style: line)
+            }
         }
         .accessibilityHidden(true)
     }
@@ -202,6 +257,7 @@ final class WatchSync: NSObject, WCSessionDelegate {
               let phoneEntries = try? JSONDecoder().decode([DrinkEntry].self, from: data) else { return }
         let goal = context["goal"] as? Int
         let quick = context["quick"] as? [Int]
+        let haptics = context["haptics"] as? Bool
         Task { @MainActor in
             let store = WaterStore.shared
             let phoneIDs = Set(phoneEntries.map(\.id))
@@ -213,6 +269,7 @@ final class WatchSync: NSObject, WCSessionDelegate {
             store.replaceEntries(on: .now, with: phoneEntries + pending)
             if let goal { store.settings.manualGoalML = goal }
             if let quick, !quick.isEmpty { store.settings.quickAddOptions = quick }
+            if let haptics { store.settings.haptics = haptics }
         }
     }
 

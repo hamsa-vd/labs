@@ -118,6 +118,13 @@ struct SettingsView: View {
                         }
                     }
 
+                    group("Sound & feel", foot: "Sounds follow the silent switch and play over your music.") {
+                        navRow("Sounds", value: soundsValue) { SoundSettings() }
+                        divider
+                        toggleRow("Haptics", sub: "Little taps on iPhone and Apple Watch",
+                                  isOn: $store.settings.haptics)
+                    }
+
                     group("About", foot: "Gulp \(appVersion)") {
                         linkRow("Website", value: GulpServer.websiteURL.host() ?? "", url: GulpServer.websiteURL)
                         divider
@@ -156,7 +163,8 @@ struct SettingsView: View {
 
     private var goalFoot: String {
         if let calc = store.calculatedGoalML {
-            return "We suggest \(Volume.format(calc)) from your details. A general estimate, not medical advice."
+            let limit = HydrationCalculator.upperLimitML(forGoal: calc)
+            return "We suggest \(Volume.format(calc)) from your details, and up to \(Volume.format(limit)) is fine. A general estimate, not medical advice."
         }
         return "Add your height and weight to get a suggested goal."
     }
@@ -170,6 +178,13 @@ struct SettingsView: View {
         let r = store.settings.reminders
         guard r.enabled else { return "Off" }
         return "Every \(r.intervalHours) h, \(String(format: "%02d", r.startHour))–\(String(format: "%02d", r.endHour))"
+    }
+
+    private var soundsValue: String {
+        guard store.settings.sounds else { return "Off" }
+        let all = Sound.allCases.count
+        let on = Sound.allCases.filter { !store.settings.mutedSounds.contains($0.rawValue) }.count
+        return on == all ? "All on" : "\(on) of \(all) on"
     }
 
     private var aiSub: String {
@@ -316,7 +331,7 @@ struct GulpToggleStyle: ToggleStyle {
         }
         .buttonStyle(.plain)
         .opacity(isEnabled ? 1 : 0.5)
-        .sensoryFeedback(.selection, trigger: configuration.isOn)
+        .haptic(.selection, trigger: configuration.isOn)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isToggle)
         .accessibilityValue(configuration.isOn ? "On" : "Off")
@@ -514,6 +529,59 @@ private struct AboutYouSettings: View {
                             store.settings.profile = p
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+/// Sounds on or off, all at once or one by one, with a button to hear each.
+private struct SoundSettings: View {
+    @Environment(WaterStore.self) private var store
+
+    var body: some View {
+        @Bindable var store = store
+        DetailForm(title: "Sounds") {
+            Section {
+                Toggle("Sounds", isOn: $store.settings.sounds)
+            } footer: {
+                Text("Made for Gulp from real water physics. They follow the silent switch and play over your music.")
+            }
+            ForEach(Sound.groups, id: \.title) { group in
+                Section {
+                    ForEach(group.sounds, id: \.self) { row($0) }
+                } header: {
+                    Text(group.title)
+                } footer: {
+                    if let footer = group.footer { Text(footer) }
+                }
+            }
+            .disabled(!store.settings.sounds)
+        }
+    }
+
+    private func row(_ sound: Sound) -> some View {
+        HStack(spacing: 12) {
+            Button {
+                sound.preview()
+            } label: {
+                Image(systemName: "play.circle.fill")
+                    .font(.system(size: 28))
+                    .foregroundStyle(Theme.primary)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Play \(sound.title)")
+            Toggle(isOn: Binding(
+                get: { !store.settings.mutedSounds.contains(sound.rawValue) },
+                set: { on in
+                    if on { store.settings.mutedSounds.remove(sound.rawValue) } else { store.settings.mutedSounds.insert(sound.rawValue) }
+                }
+            )) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(sound.title)
+                    Text(sound.detail)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
             }
         }

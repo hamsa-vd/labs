@@ -14,6 +14,8 @@ enum Theme {
     /// Whale eye and mouth.
     static let deep = Color(hex: 0x0B3A8C)
     static let blush = Color(hex: 0xFF8FB1)
+    /// The whale's cheeks when it's had too much: a little green about the gills.
+    static let queasy = Color(hex: 0x8FD18F)
 
     static let water = LinearGradient(colors: [waterTop, waterBottom], startPoint: .top, endPoint: .bottom)
 
@@ -48,6 +50,8 @@ enum Theme {
     static let streakInk = adaptive(0x8A3700, 0xFFB46B)
     static let ahead = adaptive(0x1565E8, 0x6AACFF)
     static let behind = adaptive(0xA34A00, 0xF5B14C)
+    /// Drunk more than the healthy range.
+    static let over = adaptive(0xD12B3A, 0xFF6B76)
     static let toastBg = adaptive(0x0A2540, 0xEAF3FF)
     static let toastInk = adaptive(0xFFFFFF, 0x0A2540)
     static let toastLink = adaptive(0x8EC2FF, 0x1565E8)

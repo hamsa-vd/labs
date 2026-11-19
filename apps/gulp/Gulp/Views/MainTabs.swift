@@ -46,7 +46,7 @@ private struct GulpTabBar: View {
                 .overlay(alignment: .top) { Theme.tabBorder.frame(height: 1) }
                 .ignoresSafeArea(edges: .bottom)
         }
-        .sensoryFeedback(.selection, trigger: page)
+        .haptic(.selection, trigger: page)
     }
 
     private func item(_ p: MainTabs.Page, _ title: String, _ symbol: String, _ activeSymbol: String) -> some View {

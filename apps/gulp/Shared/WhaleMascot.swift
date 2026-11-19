@@ -11,6 +11,9 @@ struct WhaleMascot: View, Animatable {
     var gulping = false
     /// Big smile, as when the goal is reached. Used for the tap-to-say-hi wiggle.
     var excited = false
+    /// Had more than the healthy range: squeezed-shut eyes, green cheeks, a wobbly mouth
+    /// and a bead of sweat.
+    var overfull = false
     /// How far it has turned to face you, in degrees: 0 is side-on, 180 is facing front.
     /// Past 90 the front view is drawn, so the swap happens while it's edge-on.
     var turn: Double = 0
@@ -25,7 +28,7 @@ struct WhaleMascot: View, Animatable {
     }
 
     enum Mood {
-        case parched, thirsty, okay, happy, ecstatic
+        case parched, thirsty, okay, happy, ecstatic, overfull
 
         var line: String {
             switch self {
@@ -34,12 +37,14 @@ struct WhaleMascot: View, Animatable {
             case .okay: "Halfway there. Keep flowing!"
             case .happy: "So close! I can feel the splash."
             case .ecstatic: "Fully hydrated. You're amazing!"
+            case .overfull: "Too much! I'm sloshing over here."
             }
         }
     }
 
-    static func mood(for progress: Double) -> Mood {
-        switch progress {
+    static func mood(for progress: Double, overLimit: Bool = false) -> Mood {
+        if overLimit { return .overfull }
+        return switch progress {
         case ..<0.15: .parched
         case ..<0.45: .thirsty
         case ..<0.75: .okay
@@ -60,7 +65,8 @@ struct WhaleMascot: View, Animatable {
         .frame(width: size, height: size * Self.aspect)
         .rotation3DEffect(.degrees(front ? turn - 180 : turn), axis: (x: 0, y: 1, z: 0), perspective: 0.4)
         .accessibilityElement()
-        .accessibilityLabel("Gulp the whale, \(Int(min(max(progress, 0), 1) * 100)) percent full")
+        .accessibilityLabel(overfull ? "Gulp the whale, too full"
+                            : "Gulp the whale, \(Int(min(max(progress, 0), 1) * 100)) percent full")
     }
 
     // MARK: Drawing (in the artwork's 240×196 units)
@@ -130,13 +136,16 @@ struct WhaleMascot: View, Animatable {
             drawFrontFace(in: &gc, blinking: blinking, full: full)
             return
         }
-        if blinking {
+        if overfull {
+            squint(in: &gc, x: 166, pointing: 1)
+            sweat(in: &gc, at: pt(152, 74), time: t)
+        } else if blinking {
             gc.fill(Path(roundedRect: CGRect(x: 164, y: 101, width: 16, height: 3), cornerRadius: 1.5), with: .color(Theme.deep))
         } else {
             gc.fill(Path(ellipseIn: CGRect(x: 164, y: 94, width: 16, height: 16)), with: .color(Theme.deep))
             gc.fill(Path(ellipseIn: CGRect(x: 171.9, y: 96.4, width: 5.2, height: 5.2)), with: .color(.white))
         }
-        gc.fill(Path(ellipseIn: CGRect(x: 170, y: 118, width: 20, height: 12)), with: .color(Theme.blush.opacity(0.55)))
+        gc.fill(Path(ellipseIn: CGRect(x: 170, y: 118, width: 20, height: 12)), with: .color(cheek))
 
         if gulping {
             gc.fill(Path(ellipseIn: CGRect(x: 196, y: 123, width: 16, height: 20)), with: .color(Theme.deep))
@@ -144,7 +153,9 @@ struct WhaleMascot: View, Animatable {
                     at: pt(182, 74), anchor: .bottomLeading)
         } else {
             var mouth = Path()
-            if full || excited {
+            if overfull {
+                mouth = wobble(from: 188, to: 214, y: 131)
+            } else if full || excited {
                 mouth.move(to: pt(188, 128)); mouth.addQuadCurve(to: pt(213, 126), control: pt(200, 144))
             } else {
                 mouth.move(to: pt(190, 132)); mouth.addQuadCurve(to: pt(212, 129), control: pt(201, 139))
@@ -155,8 +166,10 @@ struct WhaleMascot: View, Animatable {
 
     /// Two eyes, a blush on each cheek and a smile in the middle.
     private func drawFrontFace(in gc: inout GraphicsContext, blinking: Bool, full: Bool) {
-        for x in [CGFloat(92), 148] {
-            if blinking {
+        for (x, pointing) in [(CGFloat(92), CGFloat(1)), (148, -1)] {
+            if overfull {
+                squint(in: &gc, x: pointing > 0 ? x + 2 : x, pointing: pointing)
+            } else if blinking {
                 gc.fill(Path(roundedRect: CGRect(x: x, y: 101, width: 16, height: 3), cornerRadius: 1.5), with: .color(Theme.deep))
             } else {
                 gc.fill(Path(ellipseIn: CGRect(x: x, y: 94, width: 16, height: 16)), with: .color(Theme.deep))
@@ -164,21 +177,56 @@ struct WhaleMascot: View, Animatable {
             }
         }
         for x in [CGFloat(74), 162] {
-            gc.fill(Path(ellipseIn: CGRect(x: x, y: 116, width: 20, height: 12)), with: .color(Theme.blush.opacity(0.55)))
+            gc.fill(Path(ellipseIn: CGRect(x: x, y: 116, width: 20, height: 12)), with: .color(cheek))
         }
+        if overfull { sweat(in: &gc, at: pt(176, 70), time: 0) }
         if gulping {
             gc.fill(Path(ellipseIn: CGRect(x: 120, y: 121, width: 16, height: 20)), with: .color(Theme.deep))
             gc.draw(Text("gulp!").font(.display(20, .black)).foregroundStyle(Theme.primary),
                     at: pt(150, 74), anchor: .bottomLeading)
         } else {
             var mouth = Path()
-            if full || excited {
+            if overfull {
+                mouth = wobble(from: 114, to: 142, y: 130)
+            } else if full || excited {
                 mouth.move(to: pt(112, 124)); mouth.addQuadCurve(to: pt(144, 124), control: pt(128, 144))
             } else {
                 mouth.move(to: pt(116, 128)); mouth.addQuadCurve(to: pt(140, 128), control: pt(128, 138))
             }
             gc.stroke(mouth, with: .color(Theme.deep), style: StrokeStyle(lineWidth: 5, lineCap: .round))
         }
+    }
+
+    private var cheek: Color { overfull ? Theme.queasy.opacity(0.75) : Theme.blush.opacity(0.55) }
+
+    /// An eye squeezed shut, ">" (pointing 1) or "<" (pointing −1), 16 wide like an open eye.
+    private func squint(in gc: inout GraphicsContext, x: CGFloat, pointing: CGFloat) {
+        let tip = pointing > 0 ? x + 14 : x
+        let back = pointing > 0 ? x : x + 14
+        var eye = Path()
+        eye.move(to: pt(back, 95)); eye.addLine(to: pt(tip, 102)); eye.addLine(to: pt(back, 109))
+        gc.stroke(eye, with: .color(Theme.deep), style: StrokeStyle(lineWidth: 4.5, lineCap: .round, lineJoin: .round))
+    }
+
+    /// A queasy, wobbly mouth.
+    private func wobble(from x0: CGFloat, to x1: CGFloat, y: CGFloat) -> Path {
+        var p = Path()
+        p.move(to: pt(x0, y))
+        let step = (x1 - x0) / 4
+        for i in 0..<4 {
+            let x = x0 + step * CGFloat(i)
+            p.addQuadCurve(to: pt(x + step, y), control: pt(x + step / 2, y + (i % 2 == 0 ? -6 : 6)))
+        }
+        return p
+    }
+
+    /// A bead of sweat on its head, sliding down a little now and then.
+    private func sweat(in gc: inout GraphicsContext, at c: CGPoint, time t: Double) {
+        let slide = 4 * (t / 2.4).truncatingRemainder(dividingBy: 1)
+        let r = CGRect(x: c.x - 5, y: c.y - 8 + slide, width: 10, height: 15)
+        let drop = DropShape().path(in: r)
+        gc.fill(drop, with: .color(Color(hex: 0xD6EBFF)))
+        gc.stroke(drop, with: .color(Theme.whaleStroke), lineWidth: 2)
     }
 
     private func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
@@ -252,6 +300,8 @@ struct WhaleMascot: View, Animatable {
             }
             WhaleMascot(progress: 0.5, size: 200, gulping: true)
             WhaleMascot(progress: 0.5, size: 200, turn: 180)
+            WhaleMascot(progress: 1, size: 200, overfull: true)
+            WhaleMascot(progress: 1, size: 200, overfull: true, turn: 180)
         }
         .padding()
     }

@@ -108,6 +108,12 @@ struct AppSettings: Codable, Equatable {
     /// Last known rough location (2 decimals ≈ 1 km) so background refresh can fetch weather.
     var lastLatitude: Double?
     var lastLongitude: Double?
+    /// Little sound effects when you play with the whale and bubbles or log a drink.
+    var sounds = true
+    /// Sounds switched off one by one in Settings › Sounds (by file name).
+    var mutedSounds: Set<String> = []
+    /// Taps and buzzes to go with them.
+    var haptics = true
 
     init() {}
 
@@ -125,6 +131,9 @@ struct AppSettings: Codable, Equatable {
         weatherBoost = try c.decodeIfPresent(Bool.self, forKey: .weatherBoost) ?? false
         lastLatitude = try c.decodeIfPresent(Double.self, forKey: .lastLatitude)
         lastLongitude = try c.decodeIfPresent(Double.self, forKey: .lastLongitude)
+        sounds = try c.decodeIfPresent(Bool.self, forKey: .sounds) ?? d.sounds
+        mutedSounds = try c.decodeIfPresent(Set<String>.self, forKey: .mutedSounds) ?? d.mutedSounds
+        haptics = try c.decodeIfPresent(Bool.self, forKey: .haptics) ?? d.haptics
     }
 }
 

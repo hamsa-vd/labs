@@ -66,7 +66,7 @@ struct LogSheet: View {
         .foregroundStyle(Theme.ink)
         .animation(.snappy, value: typing)
         .animation(.snappy, value: amount)
-        .sensoryFeedback(.selection, trigger: amount)
+        .haptic(.selection, trigger: amount)
         .presentationDetents([.height(640)])
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(32)

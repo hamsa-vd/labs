@@ -111,6 +111,9 @@ final class WaterStore {
 
     var dailyGoalML: Int { baseGoalML + (todayBoost?.totalML ?? 0) }
 
+    /// The top of today's healthy range: the goal is the bottom.
+    var dailyLimitML: Int { HydrationCalculator.upperLimitML(forGoal: dailyGoalML) }
+
     func goal(on day: Date) -> Int {
         Calendar.current.isDate(day, inSameDayAs: today) ? dailyGoalML : baseGoalML
     }
@@ -132,6 +135,7 @@ final class WaterStore {
     var todayTotal: Int { total(on: today) }
     var todayProgress: Double { Double(todayTotal) / Double(max(dailyGoalML, 1)) }
     var remainingToday: Int { max(dailyGoalML - todayTotal, 0) }
+    var isOverLimitToday: Bool { todayTotal > dailyLimitML }
     var lastDrinkToday: DrinkEntry? { todayEntries.first }
 
     /// Consecutive days (ending today, or yesterday if today isn't done yet) the goal was met.

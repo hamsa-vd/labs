@@ -26,6 +26,19 @@ enum HydrationCalculator {
         return Int((clamped / 50).rounded() * 50)
     }
 
+    /// The top of a healthy day's range. The goal is what you need; a fair bit more is fine,
+    /// but past about 1.5× it the extra just goes straight through and, in large amounts,
+    /// strains the kidneys. Never more than 6 L, unless the goal itself is close to that.
+    static func upperLimitML(forGoal goal: Int) -> Int {
+        let ml = min(Double(goal) * 1.5, max(Double(goal) + 500, 6000))
+        return Int((ml / 50).rounded() * 50)
+    }
+
+    /// Drunk more than the healthy range today.
+    static func isOverLimit(total: Int, goal: Int) -> Bool {
+        total > upperLimitML(forGoal: goal)
+    }
+
     static func bmi(for p: UserProfile) -> Double {
         let m = max(p.heightCm, 100) / 100
         return p.weightKg / (m * m)

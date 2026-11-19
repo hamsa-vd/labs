@@ -212,17 +212,18 @@ struct WaterSnippetView: View {
     let goal: Int
 
     var progress: Double { Double(total) / Double(max(goal, 1)) }
+    var overLimit: Bool { HydrationCalculator.isOverLimit(total: total, goal: goal) }
 
     var body: some View {
         HStack(spacing: 16) {
-            WhaleMascot(progress: progress, size: 80)
+            WhaleMascot(progress: progress, size: 80, overfull: overLimit)
             VStack(alignment: .leading, spacing: 6) {
                 Text("\(Volume.format(total)) of \(Volume.format(goal))")
                     .font(.system(.headline, design: .rounded, weight: .bold))
                     .foregroundStyle(.white)
                 ProgressView(value: min(progress, 1))
-                    .tint(Theme.waterTop)
-                Text(WhaleMascot.mood(for: progress).line)
+                    .tint(overLimit ? Color(hex: 0xFF6B76) : Theme.waterTop)
+                Text(WhaleMascot.mood(for: progress, overLimit: overLimit).line)
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.75))
             }

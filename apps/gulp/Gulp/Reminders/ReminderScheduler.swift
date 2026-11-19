@@ -162,7 +162,7 @@ final class ReminderScheduler {
                 let content = UNMutableNotificationContent()
                 content.title = copy.title
                 content.body = copy.body
-                content.sound = .default
+                content.sound = Sound.reminder
                 content.categoryIdentifier = Self.categoryID(for: amount)
                 content.userInfo = [Self.amountKey: amount]
                 content.threadIdentifier = "hydrate"
@@ -214,7 +214,7 @@ final class ReminderScheduler {
         let content = UNMutableNotificationContent()
         content.title = "Snooze's over 💧"
         content.body = "Drink \(Volume.format(suggestedML)) now."
-        content.sound = .default
+        content.sound = Sound.reminder
         content.categoryIdentifier = Self.categoryID(for: suggestedML)
         content.userInfo = [Self.amountKey: suggestedML]
         content.threadIdentifier = "hydrate"
