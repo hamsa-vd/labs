@@ -92,6 +92,19 @@ struct ReminderSettings: Codable, Equatable {
     var aiMessages = false
 }
 
+/// Light, dark, or whatever the iPhone is set to.
+enum Appearance: String, Codable, CaseIterable, Identifiable {
+    case system, light, dark
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .system: "System"
+        case .light: "Light"
+        case .dark: "Dark"
+        }
+    }
+}
+
 struct AppSettings: Codable, Equatable {
     /// Amount logged when the user says "Record Water" to Siri.
     var siriDefaultML = 1000
@@ -99,6 +112,9 @@ struct AppSettings: Codable, Equatable {
     var profile: UserProfile?
     /// When set, overrides the calculated goal.
     var manualGoalML: Int?
+    /// When set, the top of the healthy range on a normal day, instead of the suggested one.
+    /// Hot days and workouts add to it just as they add to the goal.
+    var manualLimitML: Int?
     var reminders = ReminderSettings()
     var hasOnboarded = false
     /// Write drinks to Apple Health and read workouts.
@@ -114,6 +130,7 @@ struct AppSettings: Codable, Equatable {
     var mutedSounds: Set<String> = []
     /// Taps and buzzes to go with them.
     var haptics = true
+    var appearance = Appearance.system
 
     init() {}
 
@@ -125,6 +142,7 @@ struct AppSettings: Codable, Equatable {
         quickAddOptions = try c.decodeIfPresent([Int].self, forKey: .quickAddOptions) ?? d.quickAddOptions
         profile = try c.decodeIfPresent(UserProfile.self, forKey: .profile)
         manualGoalML = try c.decodeIfPresent(Int.self, forKey: .manualGoalML)
+        manualLimitML = try c.decodeIfPresent(Int.self, forKey: .manualLimitML)
         reminders = (try? c.decodeIfPresent(ReminderSettings.self, forKey: .reminders)) ?? d.reminders
         hasOnboarded = try c.decodeIfPresent(Bool.self, forKey: .hasOnboarded) ?? false
         healthSync = try c.decodeIfPresent(Bool.self, forKey: .healthSync) ?? false
@@ -134,6 +152,7 @@ struct AppSettings: Codable, Equatable {
         sounds = try c.decodeIfPresent(Bool.self, forKey: .sounds) ?? d.sounds
         mutedSounds = try c.decodeIfPresent(Set<String>.self, forKey: .mutedSounds) ?? d.mutedSounds
         haptics = try c.decodeIfPresent(Bool.self, forKey: .haptics) ?? d.haptics
+        appearance = (try? c.decodeIfPresent(Appearance.self, forKey: .appearance)) ?? d.appearance
     }
 }
 

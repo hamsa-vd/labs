@@ -112,7 +112,16 @@ final class WaterStore {
     var dailyGoalML: Int { baseGoalML + (todayBoost?.totalML ?? 0) }
 
     /// The top of today's healthy range: the goal is the bottom.
-    var dailyLimitML: Int { HydrationCalculator.upperLimitML(forGoal: dailyGoalML) }
+    var dailyLimitML: Int { limitML(forGoal: dailyGoalML) }
+
+    /// The top of the healthy range for a day with this goal: the max you set (plus that day's
+    /// hot-day and workout extras), or the suggested one. Always at least 250 ml above the goal.
+    func limitML(forGoal goal: Int) -> Int {
+        guard let manual = settings.manualLimitML else { return HydrationCalculator.upperLimitML(forGoal: goal) }
+        return max(manual + max(goal - baseGoalML, 0), goal + 250)
+    }
+
+    func isOverLimit(total: Int, goal: Int) -> Bool { goal > 0 && total > limitML(forGoal: goal) }
 
     func goal(on day: Date) -> Int {
         Calendar.current.isDate(day, inSameDayAs: today) ? dailyGoalML : baseGoalML

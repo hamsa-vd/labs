@@ -21,6 +21,7 @@ final class PhoneSync: NSObject, WCSessionDelegate {
         let context: [String: Any] = [
             "today": today,
             "goal": store.dailyGoalML,
+            "limit": store.dailyLimitML,
             "quick": store.settings.quickAddOptions,
             "haptics": store.settings.haptics,
             "sent": Date.now.timeIntervalSince1970,

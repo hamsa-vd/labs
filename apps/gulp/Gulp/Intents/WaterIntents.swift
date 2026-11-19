@@ -26,7 +26,7 @@ struct RecordWaterIntent: AppIntent {
         } else {
             dialog = "Logged \(Volume.format(amount)). \(Volume.format(store.remainingToday)) to go today."
         }
-        return .result(dialog: dialog, view: WaterSnippetView(total: store.todayTotal, goal: store.dailyGoalML))
+        return .result(dialog: dialog, view: WaterSnippetView(total: store.todayTotal, goal: store.dailyGoalML, limit: store.dailyLimitML))
     }
 }
 
@@ -114,7 +114,7 @@ private func logWater(_ ml: Int) async throws -> some IntentResult & ProvidesDia
     let dialog: IntentDialog = store.remainingToday == 0
         ? "Logged \(Volume.format(ml)). Goal reached — \(Volume.format(store.todayTotal)) today!"
         : "Logged \(Volume.format(ml)). \(Volume.format(store.remainingToday)) to go today."
-    return .result(dialog: dialog, view: WaterSnippetView(total: store.todayTotal, goal: store.dailyGoalML))
+    return .result(dialog: dialog, view: WaterSnippetView(total: store.todayTotal, goal: store.dailyGoalML, limit: store.dailyLimitML))
 }
 
 /// "Hey Siri, Check Water" — reads back today's progress.
@@ -129,7 +129,7 @@ struct WaterStatusIntent: AppIntent {
         let dialog: IntentDialog = store.remainingToday == 0
             ? "You've had \(Volume.format(store.todayTotal)) today. Goal reached!"
             : "You've had \(Volume.format(store.todayTotal)) of \(Volume.format(store.dailyGoalML)). \(Volume.format(store.remainingToday)) to go."
-        return .result(dialog: dialog, view: WaterSnippetView(total: store.todayTotal, goal: store.dailyGoalML))
+        return .result(dialog: dialog, view: WaterSnippetView(total: store.todayTotal, goal: store.dailyGoalML, limit: store.dailyLimitML))
     }
 }
 
@@ -210,9 +210,10 @@ struct WaterShortcuts: AppShortcutsProvider {
 struct WaterSnippetView: View {
     let total: Int
     let goal: Int
+    let limit: Int
 
     var progress: Double { Double(total) / Double(max(goal, 1)) }
-    var overLimit: Bool { HydrationCalculator.isOverLimit(total: total, goal: goal) }
+    var overLimit: Bool { total > limit }
 
     var body: some View {
         HStack(spacing: 16) {

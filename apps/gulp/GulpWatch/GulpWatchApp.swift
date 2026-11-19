@@ -256,6 +256,7 @@ final class WatchSync: NSObject, WCSessionDelegate {
         guard let data = context["today"] as? Data,
               let phoneEntries = try? JSONDecoder().decode([DrinkEntry].self, from: data) else { return }
         let goal = context["goal"] as? Int
+        let limit = context["limit"] as? Int
         let quick = context["quick"] as? [Int]
         let haptics = context["haptics"] as? Bool
         Task { @MainActor in
@@ -268,6 +269,8 @@ final class WatchSync: NSObject, WCSessionDelegate {
             self.savePending(pending)
             store.replaceEntries(on: .now, with: phoneEntries + pending)
             if let goal { store.settings.manualGoalML = goal }
+            // The phone's goal already has today's extras in it, so its limit is used as it is.
+            if let limit { store.settings.manualLimitML = limit }
             if let quick, !quick.isEmpty { store.settings.quickAddOptions = quick }
             if let haptics { store.settings.haptics = haptics }
         }

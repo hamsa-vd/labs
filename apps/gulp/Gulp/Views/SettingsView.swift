@@ -119,6 +119,8 @@ struct SettingsView: View {
                     }
 
                     group("Sound & feel", foot: "Sounds follow the silent switch and play over your music.") {
+                        navRow("Appearance", value: store.settings.appearance.title) { AppearanceSettings() }
+                        divider
                         navRow("Sounds", value: soundsValue) { SoundSettings() }
                         divider
                         toggleRow("Haptics", sub: "Little taps on iPhone and Apple Watch",
@@ -157,8 +159,9 @@ struct SettingsView: View {
     // MARK: Values
 
     private var goalValue: String {
-        let goal = Volume.format(store.baseGoalML)
-        return store.settings.manualGoalML != nil ? "\(goal) · set by you" : "\(goal) · suggested"
+        let range = "\(Volume.format(store.baseGoalML))–\(Volume.format(store.limitML(forGoal: store.baseGoalML)))"
+        let mine = store.settings.manualGoalML != nil || store.settings.manualLimitML != nil
+        return mine ? "\(range) · set by you" : "\(range) · suggested"
     }
 
     private var goalFoot: String {
@@ -500,6 +503,56 @@ private struct GoalSettings: View {
                 } else {
                     Text("Add your height, weight and activity under About you to get a suggested goal.")
                 }
+            }
+            Section {
+                Toggle("Set my own max", isOn: usingManualLimit)
+                if let manual = store.settings.manualLimitML {
+                    Stepper(value: Binding(get: { manual }, set: { store.settings.manualLimitML = $0 }),
+                            in: limitRange, step: 100) {
+                        LabeledContent("Max a day", value: Volume.format(manual))
+                    }
+                } else {
+                    LabeledContent("Max a day", value: Volume.format(store.limitML(forGoal: store.baseGoalML)))
+                }
+            } header: {
+                Text("Healthy range")
+            } footer: {
+                Text("Your goal is the bottom of the range. Past the max, Today, History and Apple Watch turn red and Gulp gets too full. Hot days and workouts add to both. We suggest \(Volume.format(HydrationCalculator.upperLimitML(forGoal: store.baseGoalML))) for a \(Volume.format(store.baseGoalML)) goal.")
+            }
+        }
+    }
+
+    private var usingManualLimit: Binding<Bool> {
+        Binding(
+            get: { store.settings.manualLimitML != nil },
+            set: { on in
+                let suggested = HydrationCalculator.upperLimitML(forGoal: store.baseGoalML)
+                store.settings.manualLimitML = on ? Int((Double(suggested) / 100).rounded()) * 100 : nil
+            }
+        )
+    }
+
+    /// From a little above the goal to 7 L: more than that in a day isn't safe for anyone.
+    private var limitRange: ClosedRange<Int> {
+        let low = Int((Double(store.baseGoalML + 250) / 100).rounded(.up)) * 100
+        return low...max(7000, low)
+    }
+}
+
+private struct AppearanceSettings: View {
+    @Environment(WaterStore.self) private var store
+
+    var body: some View {
+        @Bindable var store = store
+        DetailForm(title: "Appearance") {
+            Section {
+                Picker("Appearance", selection: $store.settings.appearance) {
+                    ForEach(Appearance.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            } footer: {
+                Text("System follows your iPhone’s light and dark setting.")
             }
         }
     }

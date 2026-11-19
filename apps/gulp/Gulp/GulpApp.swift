@@ -13,6 +13,7 @@ struct GulpApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                .modifier(AppearanceModifier())
                 .environment(WaterStore.shared)
                 .environment(AppRouter.shared)
         }
@@ -138,5 +139,22 @@ enum AppServices {
         let request = BGAppRefreshTaskRequest(identifier: refreshTaskID)
         request.earliestBeginDate = Date.now.addingTimeInterval(2 * 3600)
         try? BGTaskScheduler.shared.submit(request)
+    }
+}
+
+/// Settings › Appearance: follows the iPhone, or always light or dark.
+private struct AppearanceModifier: ViewModifier {
+    @Environment(WaterStore.self) private var store
+
+    func body(content: Content) -> some View {
+        content.preferredColorScheme(scheme)
+    }
+
+    private var scheme: ColorScheme? {
+        switch store.settings.appearance {
+        case .system: nil
+        case .light: .light
+        case .dark: .dark
+        }
     }
 }

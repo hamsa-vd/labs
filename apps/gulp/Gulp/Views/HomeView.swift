@@ -669,11 +669,11 @@ struct HomeView: View {
         }
     }
 
-    /// Shows the bar for 4 seconds, unless another one replaces it first.
+    /// Shows the bar for 3 seconds, unless another one replaces it first.
     private func show(_ new: Toast) {
         toast = new
         Task {
-            try? await Task.sleep(for: .seconds(4))
+            try? await Task.sleep(for: .seconds(3))
             if toast == new { toast = nil }
         }
     }

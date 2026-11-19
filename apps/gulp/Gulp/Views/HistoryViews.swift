@@ -234,7 +234,8 @@ struct HistoryView: View {
             } else {
                 ForEach(days, id: \.day) { d in
                     Button { open(day: d.day) } label: {
-                        DayRow(day: d.day, ml: d.ml, goal: d.goal, isToday: d.day == store.today)
+                        DayRow(day: d.day, ml: d.ml, goal: d.goal, limit: store.limitML(forGoal: d.goal),
+                               isToday: d.day == store.today)
                     }
                     .buttonStyle(.plain)
                     .modifier(RowStyle(insets: rowInsets))
@@ -336,6 +337,8 @@ struct HistoryBar: Identifiable {
     let ml: Int
     /// 0 when there's no goal to compare with (an hour of today).
     let goal: Int
+    /// The top of the healthy range that day; 0 with no goal.
+    var limit = 0
     /// This hour, today, or this month.
     let isCurrent: Bool
     /// Inside the time there are records for: not in the future, not before the first drink.
@@ -344,7 +347,7 @@ struct HistoryBar: Identifiable {
     let longLabel: String
     var met: Bool { goal > 0 && ml >= goal }
     /// More than the healthy range for that day.
-    var over: Bool { goal > 0 && HydrationCalculator.isOverLimit(total: ml, goal: goal) }
+    var over: Bool { limit > 0 && ml > limit }
 }
 
 struct HistoryData {
@@ -352,6 +355,8 @@ struct HistoryData {
     let points: [HistoryBar]
     /// The dashed goal line; 0 for none.
     let goalML: Int
+    /// The faint red line at the top of the healthy range.
+    let limitML: Int
     /// The point shown when nothing is tapped. `nil` for Today, which then sums up the whole day.
     let defaultIndex: Int?
     /// Today's total so far, for Today's summary line.
@@ -378,6 +383,7 @@ struct HistoryData {
         for e in store.entries { totals[cal.startOfDay(for: e.date), default: 0] += e.amountML }
         let firstDay = totals.keys.min() ?? today
         let baseGoal = store.baseGoalML
+        let baseLimit = store.limitML(forGoal: baseGoal)
 
         self.range = range
         dayTotal = store.todayTotal
@@ -408,6 +414,7 @@ struct HistoryData {
                 let d = cal.date(byAdding: .day, value: -offset, to: today)!
                 let isToday = offset == 0
                 return HistoryBar(start: d, ml: totals[d] ?? 0, goal: isToday ? store.dailyGoalML : baseGoal,
+                                  limit: isToday ? store.dailyLimitML : baseLimit,
                                   isCurrent: isToday, tracked: d >= firstDay || isToday,
                                   label: isToday ? "Today" : d.formatted(.dateTime.weekday(.short)),
                                   longLabel: isToday ? "Today" : d.formatted(.dateTime.weekday(.wide).day().month(.abbreviated)))
@@ -423,6 +430,7 @@ struct HistoryData {
                 let d = cal.date(byAdding: .day, value: i, to: month)!
                 let isToday = d == today
                 return HistoryBar(start: d, ml: totals[d] ?? 0, goal: isToday ? store.dailyGoalML : baseGoal,
+                                  limit: isToday ? store.dailyLimitML : baseLimit,
                                   isCurrent: isToday, tracked: (d >= firstDay && d <= today) || isToday,
                                   // A label a week apart: 1, 8, 15, 22, 29.
                                   label: i % 7 == 0 ? "\(i + 1)" : nil,
@@ -444,7 +452,7 @@ struct HistoryData {
                 let finishedDays = inMonth.filter { $0.key != today }
                 let dayTotals = (finishedDays.isEmpty ? inMonth : finishedDays).map(\.value)
                 let avg = dayTotals.isEmpty ? 0 : dayTotals.reduce(0, +) / dayTotals.count
-                return HistoryBar(start: m, ml: avg, goal: baseGoal, isCurrent: offset == 0,
+                return HistoryBar(start: m, ml: avg, goal: baseGoal, limit: baseLimit, isCurrent: offset == 0,
                                   tracked: avg > 0 || offset == 0,
                                   label: m.formatted(.dateTime.month(.narrow)),
                                   longLabel: m.formatted(.dateTime.month(.wide).year()))
@@ -453,6 +461,7 @@ struct HistoryData {
             defaultIndex = points.count - 1
         }
 
+        limitML = goalML > 0 ? store.limitML(forGoal: goalML) : 0
         self.title = title
         canGoOlder = older
         canGoNewer = newer
@@ -567,7 +576,7 @@ struct HistoryChart: View {
     }
 
     /// The top of the healthy range, faint and red: above it a day turns red.
-    private var limitML: Int { HydrationCalculator.upperLimitML(forGoal: data.goalML) }
+    private var limitML: Int { data.limitML }
 
     @ViewBuilder private var goalLine: some View {
         if data.goalML > 0 {
@@ -870,9 +879,10 @@ private struct DayRow: View {
     let day: Date
     let ml: Int
     let goal: Int
+    let limit: Int
     let isToday: Bool
 
-    private var over: Bool { HydrationCalculator.isOverLimit(total: ml, goal: goal) }
+    private var over: Bool { ml > limit }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -886,7 +896,7 @@ private struct DayRow: View {
                 Text(isToday ? "Today" : day.formatted(.dateTime.weekday(.abbreviated).day()))
                     .font(.display(17, .heavy))
                     .foregroundStyle(Theme.ink)
-                Text(over ? "\(Volume.format(ml - HydrationCalculator.upperLimitML(forGoal: goal))) over the limit"
+                Text(over ? "\(Volume.format(ml - limit)) over the limit"
                      : ml >= goal ? "Goal met" : "\(Volume.format(max(goal - ml, 0))) short of the goal")
                     .font(.text(13, over ? .semibold : .regular))
                     .foregroundStyle(over ? Theme.over : Theme.muted)

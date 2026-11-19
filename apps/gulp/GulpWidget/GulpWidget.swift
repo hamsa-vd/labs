@@ -35,14 +35,15 @@ struct GulpEntry: TimelineEntry {
     let date: Date
     let total: Int
     let goal: Int
+    let limit: Int
     let quick: [Int]
     let lastDrink: Date?
 
     var progress: Double { Double(total) / Double(max(goal, 1)) }
     var remaining: Int { max(goal - total, 0) }
-    var overLimit: Bool { HydrationCalculator.isOverLimit(total: total, goal: goal) }
+    var overLimit: Bool { total > limit }
 
-    static let sample = GulpEntry(date: .now, total: 1250, goal: 2600, quick: [250, 500, 750], lastDrink: .now)
+    static let sample = GulpEntry(date: .now, total: 1250, goal: 2600, limit: 3900, quick: [250, 500, 750], lastDrink: .now)
 }
 
 struct GulpProvider: TimelineProvider {
@@ -66,7 +67,7 @@ struct GulpProvider: TimelineProvider {
     static func current() -> GulpEntry {
         let store = WaterStore.shared
         store.reload()
-        return GulpEntry(date: .now, total: store.todayTotal, goal: store.dailyGoalML,
+        return GulpEntry(date: .now, total: store.todayTotal, goal: store.dailyGoalML, limit: store.dailyLimitML,
                          quick: Array(store.settings.quickAddOptions.prefix(3)),
                          lastDrink: store.lastDrinkToday?.date)
     }
