@@ -4,6 +4,11 @@ import SwiftUI
 struct HomeView: View {
     @Environment(WaterStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.scenePhase) private var scenePhase
+    @Binding var pearlTideLaunch: PearlTideLaunch?
+    let isActive: Bool
+    let whaleHidden: Bool
 
     @State private var customLog: AppRouter.LogRequest?
     /// Mouth open with "gulp!" right after a drink.
@@ -18,19 +23,17 @@ struct HomeView: View {
     @State private var ungulps = 0
     /// Bumped when the goal is reached: the whale breathes in and blows.
     @State private var blows = 0
-    @State private var excited = false
     /// Recent taps on the whale: three in quick succession turn it round to face you.
     @State private var whaleTaps: [Date] = []
     /// 0 side-on, 180 facing you (see `WhaleMascot.turn`).
     @State private var whaleTurn: Double = 0
     @State private var whalePose: WhalePose = .side
-    /// Bumped by each tap while it faces you, so only the last one's 2-second wait turns it back.
-    @State private var facingTaps = 0
+    @State private var whaleFrame: CGRect = .zero
     /// While it faces you, rings of water flow out from behind it; they stop starting at `wavesStop`.
     @State private var wavesStart: Date?
     @State private var wavesStop: Date?
 
-    private enum WhalePose { case side, spinning, facing }
+    private enum WhalePose { case side, turningToFace, facing, turningBack }
     /// When the spout of water leaves the blowhole, while it's showing.
     @State private var blowStart: Date?
     /// How much of its water the whale has blown out (0–0.4), shown as a dip in its water level.
@@ -80,6 +83,16 @@ struct HomeView: View {
         }
         .sheet(item: $customLog) { req in LogSheet(suggestedML: req.suggestedML) }
         .task { Sound.preload() }
+        .task(id: whalePose) { await settleWhalePose(whalePose) }
+        .onChange(of: isActive) { _, active in
+            if !active { resetWhale() }
+        }
+        .onChange(of: whaleHidden) { _, hidden in
+            if hidden { resetWhale() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { resetWhale() }
+        }
         .onChange(of: store.lastLogged) { _, entry in
             guard let entry else { return }
             celebrate(entry)
@@ -135,8 +148,10 @@ struct HomeView: View {
                     Ripple(trigger: poke, delay: 0, lineWidth: 3)
                     Ripple(trigger: poke, delay: 0.18, lineWidth: 2)
                     if let wavesStart { FlowingRings(start: wavesStart, stop: wavesStop) }
+                    // The flat whale lives on Today; the 3D one only swims in once a game starts
+                    // (PearlTideDive takes over from this frame and hides this one).
                     WhaleMascot(progress: min(store.todayProgress, 1) - blown, size: 230, gulping: gulping,
-                                excited: excited || whalePose != .side, overfull: store.isOverLimitToday,
+                                excited: whalePose != .side, overfull: store.isOverLimitToday,
                                 turn: whaleTurn)
                         .animation(reduceMotion ? nil : .timingCurve(0.2, 0.8, 0.2, 1, duration: 0.9),
                                    value: store.todayProgress)
@@ -196,9 +211,20 @@ struct HomeView: View {
                 .frame(width: 230, height: 188)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(NoPressStyle())
-            .accessibilityLabel("Gulp the whale,\(Int(min(store.todayProgress, 1) * 100)) percent full")
-            .accessibilityHint("Tap to say hi")
+            .buttonStyle(WhaleTapStyle())
+            .accessibilityLabel("Gulp the whale, \(Int(min(store.todayProgress, 1) * 100)) percent full")
+            .accessibilityHint(whalePose == .facing ? "Turns Gulp back around" : "Activate three times to invite Gulp to play.")
+            .accessibilityAction { sayHi() }
+            .onGeometryChange(for: CGRect.self) { geometry in
+                geometry.frame(in: .global)
+            } action: { frame in
+                whaleFrame = frame
+            }
+            .opacity(whaleHidden ? 0 : 1)
+            .frame(maxWidth: .infinity)
+            .overlay(alignment: .leading) {
+                if whalePose == .facing && pearlTideLaunch == nil && isActive { playInvite }
+            }
 
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(Volume.liters(store.todayTotal))
@@ -246,6 +272,35 @@ struct HomeView: View {
             }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    private var playInvite: some View {
+        Button {
+            guard whalePose == .facing, pearlTideLaunch == nil else { return }
+            let hydration = PearlTideHydration(totalML: store.todayTotal, goalML: store.dailyGoalML,
+                                              limitML: store.dailyLimitML, fill: min(store.todayProgress, 1) - blown)
+            pearlTideLaunch = PearlTideLaunch(frame: whaleFrame, hydration: hydration)
+            stopRings()
+        } label: {
+            VStack(spacing: 4) {
+                Image(systemName: "gamecontroller.fill")
+                    .font(.system(size: 17, weight: .semibold))
+                    .accessibilityHidden(true)
+                Text("Play a\ngame?")
+                    .font(.display(13, .black))
+                    .multilineTextAlignment(.center)
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 9)
+            .frame(minWidth: 58, minHeight: 44)
+            .foregroundStyle(Theme.primary)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.whaleStroke.opacity(0.5)))
+            .shadow(color: Theme.primaryShadow.opacity(0.5), radius: 8, y: 4)
+        }
+        .buttonStyle(SquishStyle())
+        .accessibilityLabel("Play a game?")
+        .transition(.opacity)
     }
 
     /// Under the total: how much is left, or where you are in the healthy range.
@@ -469,35 +524,27 @@ struct HomeView: View {
 
     // MARK: Moments
 
-    /// One tap wiggles the whale; three within 1.2 seconds turn it round to face you.
-    /// While it faces you, each tap wiggles it and restarts the 2 seconds before it turns back.
-    /// Taps while it's spinning round either way are ignored.
+    /// Three quick activations open a fresh invitation.
     private func sayHi() {
-        guard !reduceMotion, whalePose != .spinning else { return }
-        poke += 1
-        excited = true
-        let tap = poke
-        Task {
-            try? await Task.sleep(for: .seconds(1))
-            if poke == tap { excited = false }
-        }
-
+        guard isActive, pearlTideLaunch == nil else { return }
         if whalePose == .facing {
-            wiggle()
-            turnBackLater()
+            turnBack()
             return
         }
+        guard whalePose == .side else { return }
         let now = Date.now
-        whaleTaps = whaleTaps.filter { now.timeIntervalSince($0) < 1.2 } + [now]
+        let window = voiceOver ? 5.0 : 2.4
+        whaleTaps = whaleTaps.filter { now.timeIntervalSince($0) < window } + [now]
         if whaleTaps.count >= 3 {
             whaleTaps = []
             turnToFace()
-        } else {
+        } else if !reduceMotion {
             wiggle()
         }
     }
 
     private func wiggle() {
+        poke += 1
         wiggles += 1
         Sound.whaleWiggle.play()
     }
@@ -508,38 +555,71 @@ struct HomeView: View {
 
     /// Spins round to face you, with rings of water flowing out behind it.
     private func turnToFace() {
-        whalePose = .spinning
-        withAnimation(Self.spin) { whaleTurn = 180 }
+        guard whalePose == .side else { return }
+        whaleTaps = []
         Sound.whaleTurn.play()
         HapticPattern.whaleTurn.play()
+        if reduceMotion {
+            whaleTurn = 180
+            whalePose = .facing
+            return
+        }
+        whalePose = .turningToFace
+        withAnimation(Self.spin) { whaleTurn = 180 }
         wavesStart = .now
         wavesStop = nil
-        Task {
-            try? await Task.sleep(for: Self.spinTime)
-            whalePose = .facing
-            turnBackLater()
-        }
     }
 
-    /// Turns back after 2 seconds, unless another tap restarts the wait first.
-    private func turnBackLater() {
-        facingTaps += 1
-        let tap = facingTaps
-        Task {
-            try? await Task.sleep(for: .seconds(2))
-            guard facingTaps == tap, whalePose == .facing else { return }
-            turnBack()
+    private func settleWhalePose(_ pose: WhalePose) async {
+        do {
+            switch pose {
+            case .side:
+                break
+            case .turningToFace:
+                try await Task.sleep(for: Self.spinTime)
+                guard whalePose == pose, !Task.isCancelled else { return }
+                withAnimation(.easeOut(duration: 0.2)) { whalePose = .facing }
+            case .facing:
+                try await Task.sleep(for: .seconds(1.5))
+                guard whalePose == pose, !Task.isCancelled else { return }
+                stopRings()
+                try await Task.sleep(for: .seconds(voiceOver ? 13.5 : 6.5))
+                guard whalePose == pose, !Task.isCancelled else { return }
+                if pearlTideLaunch == nil { turnBack() }
+            case .turningBack:
+                try await Task.sleep(for: Self.spinTime)
+                guard whalePose == pose, !Task.isCancelled else { return }
+                whalePose = .side
+            }
+        } catch {
+            // Changing pose cancels the old pose's wait.
         }
     }
 
     private func turnBack() {
-        whalePose = .spinning
+        whaleTaps = []
+        stopRings()
+        if reduceMotion {
+            whaleTurn = 0
+            whalePose = .side
+            return
+        }
+        whalePose = .turningBack
         withAnimation(Self.spin) { whaleTurn = 0 }
+    }
+
+    private func resetWhale() {
+        whaleTaps = []
+        whalePose = .side
+        whaleTurn = 0
+        stopRings()
+    }
+
+    private func stopRings() {
+        guard wavesStart != nil, wavesStop == nil else { return }
         let stop = Date.now
         wavesStop = stop
         Task {
-            try? await Task.sleep(for: Self.spinTime)
-            whalePose = .side
             // Let the last rings finish spreading before taking them away.
             try? await Task.sleep(for: .seconds(FlowingRings.ringLife))
             if wavesStop == stop {
@@ -750,8 +830,10 @@ private struct BubbleBurst: View {
 }
 
 /// No pressed dimming: the whale answers a tap with its own wiggle instead.
-private struct NoPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { configuration.label }
+private struct WhaleTapStyle: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.onTapGesture { configuration.trigger() }
+    }
 }
 
 struct SquishStyle: ButtonStyle {
@@ -781,7 +863,7 @@ struct Card<Content: View>: View {
 }
 
 #Preview {
-    HomeView()
+    MainTabs()
         .environment(WaterStore.shared)
         .environment(AppRouter.shared)
 }

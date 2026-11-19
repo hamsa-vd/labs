@@ -113,7 +113,6 @@ final class ReminderScheduler {
         let cal = Calendar.current
         let now = Date.now
         let status = Self.status(store: store, now: now)
-        let aiMessages = r.aiMessages ? AIReminderCopy.todaysMessages : nil
         var requests: [UNNotificationRequest] = []
         var messageIndex = 0
 
@@ -154,7 +153,7 @@ final class ReminderScheduler {
                         workout: isToday && (store.todayBoost?.exerciseML ?? 0) > 0,
                         goalML: isToday ? store.dailyGoalML : store.baseGoalML
                     ),
-                    ai: isToday ? aiMessages : nil
+                    ai: isToday && r.aiMessages ? AIReminderCopy.message(for: slot.date) : nil
                 )
                 messageIndex += 1
                 left -= amount

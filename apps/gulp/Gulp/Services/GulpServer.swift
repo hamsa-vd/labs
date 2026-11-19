@@ -72,6 +72,9 @@ enum AIReminderCopy {
         var day: Date
         var status: String
         var messages: [GulpServer.Message]
+        /// The reminder time each message was written for, in the same order. Missing in
+        /// caches saved before this was added; those messages are then not used.
+        var times: [Date]?
         var fetchedAt: Date
         var fetchesToday: Int
     }
@@ -94,10 +97,15 @@ enum AIReminderCopy {
         }
     }
 
-    /// Today's messages, if we have any.
-    static var todaysMessages: [GulpServer.Message]? {
-        guard let c = cache, Calendar.current.isDateInToday(c.day), !c.messages.isEmpty else { return nil }
-        return c.messages
+    /// The message written for a reminder at this time today, if there is one. Each message
+    /// is written for one time of day ("Good morning!" for 8:00), so a reminder never borrows
+    /// another slot's message: a time with no message of its own uses the built-in copy.
+    static func message(for date: Date) -> GulpServer.Message? {
+        let cal = Calendar.current
+        guard let c = cache, cal.isDateInToday(c.day), cal.isDateInToday(date), let times = c.times,
+              let i = times.firstIndex(where: { cal.isDate($0, equalTo: date, toGranularity: .minute) }),
+              i < c.messages.count else { return nil }
+        return c.messages[i]
     }
 
     static func refreshIfNeeded(store: WaterStore, force: Bool = false) async {
@@ -107,17 +115,17 @@ enum AIReminderCopy {
         let status = ReminderScheduler.status(store: store)
         let existing = cache.flatMap { Calendar.current.isDateInToday($0.day) ? $0 : nil }
         if !force, let c = existing {
-            if c.status == status.rawValue { return }
+            // A set that isn't matched to times yet (older cache, or one came back short) is
+            // worth another try, still no more than every 90 minutes.
+            if c.status == status.rawValue && c.times != nil { return }
             if Date.now.timeIntervalSince(c.fetchedAt) < minGap || c.fetchesToday >= maxFetchesPerDay { return }
         }
 
         let cal = Calendar.current
-        let times = ReminderScheduler.slots(for: r, on: .now, calendar: cal)
-            .filter { $0 > .now }
-            .map { $0.formatted(date: .omitted, time: .shortened) }
+        let slots = ReminderScheduler.slots(for: r, on: .now, calendar: cal).filter { $0 > .now }
         let request = GulpServer.CopyRequest(
             weekday: Date.now.formatted(.dateTime.weekday(.wide)),
-            times: times.isEmpty ? ["later today"] : times,
+            times: slots.isEmpty ? ["later today"] : slots.map { $0.formatted(date: .omitted, time: .shortened) },
             status: status.rawValue,
             progressPercent: Int((store.todayProgress * 100).rounded()),
             goalLiters: Double(store.dailyGoalML) / 1000,
@@ -128,7 +136,11 @@ enum AIReminderCopy {
             let messages = try await GulpServer.reminderCopy(request)
                 .filter { $0.body.contains("{amount}") && $0.body.count <= 160 && $0.title.count <= 50 }
             guard !messages.isEmpty else { return }
+            // The server writes one message per time, in order, up to 8. If filtering dropped
+            // one, the rest would shift onto the wrong times, so a short set isn't matched.
+            let complete = messages.count >= min(slots.count, 8)
             cache = Cache(day: cal.startOfDay(for: .now), status: status.rawValue, messages: messages,
+                          times: complete ? Array(slots.prefix(messages.count)) : nil,
                           fetchedAt: .now, fetchesToday: (existing?.fetchesToday ?? 0) + 1)
             lastError = nil
             ReminderScheduler.shared.reschedule(store: store)

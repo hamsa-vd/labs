@@ -15,14 +15,13 @@ enum ReminderCopy {
     }
 
     static func message(index: Int, amountML: Int, leftML: Int, context c: Context,
-                        ai: [GulpServer.Message]?) -> (title: String, body: String) {
+                        ai: GulpServer.Message?) -> (title: String, body: String) {
         let amount = Volume.format(amountML)
         let left = Volume.format(leftML)
         let goal = Volume.format(c.goalML)
 
         // Catch-up nudges always use the built-in copy so they read as urgent.
-        if let ai, !ai.isEmpty, !c.isCatchUp {
-            let m = ai[index % ai.count]
+        if let m = ai, !c.isCatchUp {
             return (fill(m.title, amount, left, goal), fill(m.body, amount, left, goal))
         }
 

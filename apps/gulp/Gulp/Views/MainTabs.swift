@@ -6,12 +6,14 @@ struct MainTabs: View {
 
     @Environment(AppRouter.self) private var router
     @State private var page: Page = .today
+    @State private var pearlTideLaunch: PearlTideLaunch?
+    @State private var whaleHidden = false
 
     var body: some View {
         @Bindable var router = router
         VStack(spacing: 0) {
             TabView(selection: $page) {
-                HomeView()
+                HomeView(pearlTideLaunch: $pearlTideLaunch, isActive: page == .today, whaleHidden: whaleHidden)
                     .tag(Page.today)
                     .toolbar(.hidden, for: .tabBar)
                 HistoryView()
@@ -24,6 +26,21 @@ struct MainTabs: View {
             GulpTabBar(page: $page)
         }
         .background(Theme.bg.ignoresSafeArea())
+        .allowsHitTesting(pearlTideLaunch == nil)
+        .accessibilityHidden(pearlTideLaunch != nil)
+        .overlay {
+            if let pearlTideLaunch {
+                PearlTidePresentation(launch: pearlTideLaunch, isObscured: router.logRequest != nil) {
+                    whaleHidden = true
+                } close: {
+                    withAnimation(.easeOut(duration: 0.22)) {
+                        self.pearlTideLaunch = nil
+                        whaleHidden = false
+                    }
+                }
+                .transition(.opacity)
+            }
+        }
         // A tapped reminder asks how much was drunk, whichever tab is open.
         .sheet(item: $router.logRequest) { req in LogSheet(suggestedML: req.suggestedML, fromReminder: true) }
     }
