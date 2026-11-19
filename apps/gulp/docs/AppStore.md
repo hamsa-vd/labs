@@ -74,6 +74,7 @@ Nothing here costs more than what you already pay (the Apple Developer Program, 
 >
 > A GOAL THAT FITS YOU
 > • Your daily goal from your height, weight, age, activity and climate
+> • A healthy range, not just a target: Gulp gently warns you if you go well past it
 > • Goes up on hot days (Apple Weather) and after workouts (Apple Health)
 > • Or set your own
 >
@@ -84,7 +85,10 @@ Nothing here costs more than what you already pay (the Apple Developer Program, 
 > • Optional AI-written messages, so reminders never get stale
 >
 > NEVER BORING
-> • A playful whale with moods, bubbles you can pop, confetti and streaks
+> • A playful whale with moods, bubbles you can pop and a celebratory water spout at your goal
+> • Pearl Tide: tap the whale three times and play a quick 3D game catching pearls
+> • Original sounds and haptics, each one easy to switch off
+> • Light, dark or follow your iPhone
 > • Today, week, month and year charts of how you're doing
 >
 > PRIVATE BY DESIGN
@@ -128,6 +132,7 @@ These answers match `Shared/PrivacyInfo.xcprivacy`.
 >
 > Siri: say “Record water in Gulp”, “Record 500 ml of water”, “I drank 500 ml of water” or “Record a custom amount of water”.
 > Reminders: long-press a reminder notification for Done / different amount / snooze.
+> Game: on the Today tab, tap the whale three times, then tap “Play a game?” to open Pearl Tide, a short offline mini-game. Nothing is bought or unlocked.
 > Apple Health: optional. Saves drinks as Dietary Water and reads exercise minutes, height and weight to adjust the goal.
 
 **Export compliance** is already answered in the app (`ITSAppUsesNonExemptEncryption = NO`, standard HTTPS only).
