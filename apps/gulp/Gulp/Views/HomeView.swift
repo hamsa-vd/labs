@@ -423,8 +423,6 @@ struct HomeView: View {
 
     // MARK: Logging
 
-    private static let toastHeight: CGFloat = 56
-
     /// The middle quick-add amount is the big "usual glass" button; the others sit above it.
     private var usualML: Int {
         let o = store.settings.quickAddOptions
@@ -443,21 +441,9 @@ struct HomeView: View {
     private var toastBar: some View {
         ZStack {
             if let toast {
-                HStack {
-                    Text("\(toast.removed ? "Ungulped" : "Added") \(Volume.format(toast.entry.amountML))")
-                        .font(.text(15, .semibold))
-                    Spacer()
-                    Button("Undo") { undo(toast) }
-                        .font(.text(15, .bold))
-                        .foregroundStyle(Theme.toastLink)
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 44)
-                }
-                .padding(.leading, 18).padding(.trailing, 10)
-                .frame(height: Self.toastHeight)
-                .background(Theme.toastBg, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .foregroundStyle(Theme.toastInk)
-                .offset(y: -(Self.toastHeight + 10))
+                ToastBar(text: "\(toast.removed ? "Ungulped" : "Added") \(Volume.format(toast.entry.amountML))",
+                         actionTitle: "Undo") { undo(toast) }
+                .offset(y: -(ToastBar.height + 10))
                 .transition(.offset(y: 8).combined(with: .opacity))
             }
         }

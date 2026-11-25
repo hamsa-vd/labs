@@ -33,6 +33,9 @@ Releasing it: see [docs/AppStore.md](docs/AppStore.md). It covers costs, listing
   - Cloudflare Workers AI writes fresh reminder messages a few times a day, through the Gulp server.
   - Only the day, reminder times, progress %, goal, streak and a hot-day flag are sent. Never Health data, location or body details.
   - When it's off, or the day's free AI allowance is used up, Gulp uses its built-in messages.
+- **Update toast**
+  - Opening Gulp when the App Store has a newer version shows "A new Gulp is out · Update", at most once a day. Up to date or offline, nothing shows.
+  - It compares the version number (MARKETING_VERSION), not the build number, using Apple's public lookup. Only the bundle ID and region are sent.
 - **Widgets**
   - Small and Medium Home Screen widgets, with interactive "+ amount" buttons.
   - Lock Screen widgets: circular, rectangular and inline.

@@ -129,6 +129,7 @@ enum AppServices {
             await BoostService.refresh(store: store, allowPrompts: true)
             await AIReminderCopy.refreshIfNeeded(store: store)
         }
+        Task { await UpdateCheck.shared.check() }
     }
 
     static func enteredBackground() {

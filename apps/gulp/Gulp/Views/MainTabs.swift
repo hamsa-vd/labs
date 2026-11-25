@@ -7,6 +7,8 @@ struct MainTabs: View {
     @Environment(AppRouter.self) private var router
     @State private var page: Page = .today
     @State private var showsSunbreak = false
+    @State private var update: UpdateCheck.Release?
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         @Bindable var router = router
@@ -25,6 +27,8 @@ struct MainTabs: View {
             GulpTabBar(page: $page)
         }
         .background(Theme.bg.ignoresSafeArea())
+        .overlay(alignment: .top) { updateToast }
+        .task(id: UpdateCheck.shared.available) { await showUpdate() }
         .fullScreenCover(isPresented: $showsSunbreak) {
             SunbreakView(isObscured: router.logRequest != nil)
                 .sheet(item: $router.logRequest) { req in
@@ -35,6 +39,40 @@ struct MainTabs: View {
                              set: { if !showsSunbreak { router.logRequest = $0 } })) { req in
             LogSheet(suggestedML: req.suggestedML, fromReminder: true)
         }
+    }
+
+    /// At the top, clear of Today's buttons and its undo bar.
+    private var updateToast: some View {
+        ZStack {
+            if let update {
+                ToastBar(text: "A new Gulp is out", actionTitle: "Update") {
+                    self.update = nil
+                    openURL(update.url)
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 14)
+                .gesture(DragGesture(minimumDistance: 10).onEnded { drag in
+                    if drag.translation.height < 0 { self.update = nil }
+                })
+                .transition(.offset(y: -8).combined(with: .opacity))
+            }
+        }
+        .animation(.easeOut(duration: 0.25), value: update)
+    }
+
+    private func showUpdate() async {
+        guard let release = UpdateCheck.shared.available else { return }
+        // Let the app settle first. A tapped reminder's sheet or a game comes before this: it
+        // tries again the next time the app opens.
+        try? await Task.sleep(for: .seconds(1))
+        if !Task.isCancelled, router.logRequest == nil, !showsSunbreak {
+            update = release
+            UpdateCheck.shared.markShown()
+            AccessibilityNotification.Announcement("A new Gulp is out").post()
+            try? await Task.sleep(for: .seconds(6))
+            update = nil
+        }
+        UpdateCheck.shared.clear()
     }
 }
 
