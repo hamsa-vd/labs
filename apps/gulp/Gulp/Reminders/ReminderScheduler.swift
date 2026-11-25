@@ -8,13 +8,15 @@ import UserNotifications
 /// - skips a reminder that would fire within 45 min of your last drink,
 /// - adds a catch-up nudge when you're well behind and the next reminder is far off,
 /// - asks for less in the last two hours before bed (and more earlier).
-/// Reminders are rebuilt whenever a drink is logged or settings change.
+/// Reminders are rebuilt whenever a drink is logged or settings change. So a queued reminder
+/// only fires as written if nothing was logged since, and its amount assumes exactly that:
+/// the reminders before it went undrunk.
 @MainActor
 final class ReminderScheduler {
     static let shared = ReminderScheduler()
 
-    static let requestPrefix = "hydrate-"
-    static let snoozeID = "hydrate-snooze"
+    static let requestPrefix = ReminderTray.requestPrefix
+    static let snoozeID = ReminderTray.snoozeID
     static let markDoneAction = "MARK_DONE"
     static let typeAmountAction = "TYPE_AMOUNT"
     static let openLogAction = "OPEN_LOG"
@@ -33,6 +35,7 @@ final class ReminderScheduler {
     private let daysAhead = 7
     private let center = UNUserNotificationCenter.current()
     private var pendingTask: Task<Void, Never>?
+    private var rebuildTask: Task<Void, Never>?
 
     enum Status: String {
         case behind, onTrack = "on_track", ahead, done
@@ -54,6 +57,25 @@ final class ReminderScheduler {
             guard !Task.isCancelled, let self else { return }
             await self.rebuildNow(store: store)
         }
+    }
+
+    /// Waits for a queued `reschedule` to finish.
+    func flush() async {
+        await pendingTask?.value
+    }
+
+    /// When the next queued reminder is due.
+    func nextPendingDate() async -> Date? {
+        await center.pendingNotificationRequests()
+            .filter { $0.identifier.hasPrefix(Self.requestPrefix) }
+            .compactMap { request in
+                switch request.trigger {
+                case let t as UNCalendarNotificationTrigger: t.nextTriggerDate()
+                case let t as UNTimeIntervalNotificationTrigger: t.nextTriggerDate()
+                default: nil
+                }
+            }
+            .min()
     }
 
     // MARK: Progress status
@@ -101,7 +123,19 @@ final class ReminderScheduler {
         var isWindDown = false
     }
 
+    /// One at a time, so a rebuild that started before the latest drink can't finish after the
+    /// one that knows about it and put old reminders back.
     func rebuildNow(store: WaterStore) async {
+        let previous = rebuildTask
+        let task = Task {
+            await previous?.value
+            await rebuild(store: store)
+        }
+        rebuildTask = task
+        await task.value
+    }
+
+    private func rebuild(store: WaterStore) async {
         let pending = await center.pendingNotificationRequests()
         let ours = pending.map(\.identifier).filter { $0.hasPrefix(Self.requestPrefix) && $0 != Self.snoozeID }
         center.removePendingNotificationRequests(withIdentifiers: ours)
@@ -135,14 +169,16 @@ final class ReminderScheduler {
 
             let weights = slots.map { $0.isWindDown ? Self.windDownWeight : 1.0 }
             let totalWeight = weights.reduce(0, +)
-            var left = remaining
 
             for (i, slot) in slots.enumerated() {
-                let amount = Self.roundUp(Double(remaining) * weights[i] / totalWeight)
+                // Nothing drunk since the last rebuild: what's left of the day's goal is shared
+                // out again from here on. Before bed the share stays small all the same.
+                let sharedBy = slot.isWindDown ? totalWeight : weights[i...].reduce(0, +)
+                let amount = Self.roundUp(Double(remaining) * weights[i] / sharedBy)
                 let copy = ReminderCopy.message(
                     index: messageIndex,
                     amountML: amount,
-                    leftML: max(left, amount),
+                    leftML: max(remaining, amount),
                     context: .init(
                         isToday: isToday,
                         status: isToday ? status : .onTrack,
@@ -156,7 +192,6 @@ final class ReminderScheduler {
                     ai: isToday && r.aiMessages ? AIReminderCopy.message(for: slot.date) : nil
                 )
                 messageIndex += 1
-                left -= amount
 
                 let content = UNMutableNotificationContent()
                 content.title = copy.title

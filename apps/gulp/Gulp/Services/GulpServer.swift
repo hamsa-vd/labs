@@ -80,6 +80,8 @@ enum AIReminderCopy {
     }
 
     private static let key = "aiCopy.v1"
+    /// Shared with the widget, which rebuilds reminders too.
+    private static let defaults = WaterStore.makeDefaults()
     private static let maxFetchesPerDay = 8
     private static let minGap: TimeInterval = 90 * 60
 
@@ -87,12 +89,12 @@ enum AIReminderCopy {
 
     static var cache: Cache? {
         get {
-            guard let data = UserDefaults.standard.data(forKey: key) else { return nil }
+            guard let data = defaults.data(forKey: key) else { return nil }
             return try? JSONDecoder().decode(Cache.self, from: data)
         }
         set {
             if let newValue, let data = try? JSONEncoder().encode(newValue) {
-                UserDefaults.standard.set(data, forKey: key)
+                defaults.set(data, forKey: key)
             }
         }
     }

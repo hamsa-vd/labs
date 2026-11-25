@@ -25,7 +25,50 @@ struct AddWaterIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult {
         WaterStore.shared.log(amountML, source: .widget)
+        // Reminders are updated by the refresh that follows: taps are ignored until this returns.
+        WidgetReminders.drinkLogged()
         return .result()
+    }
+}
+
+/// The widget gets to run even when the app doesn't, so it looks after reminders too.
+@MainActor
+enum WidgetReminders {
+    private static let defaults = WaterStore.makeDefaults()
+    /// Set by a tap and kept until reminders are up to date, so if iOS cuts an update short the
+    /// next refresh finishes it. A new value per tap shows whether another came in meanwhile.
+    private static let key = "widget.drinkLogged"
+
+    static func drinkLogged() { defaults.set(UUID().uuidString, forKey: key) }
+
+    /// Call once the widget has its timeline: the button ignores taps until then.
+    static func updateInBackground() {
+        let done = DispatchSemaphore(value: 0)
+        // Asks iOS to keep the extension running until the update is done.
+        ProcessInfo.processInfo.performExpiringActivity(withReason: "Update reminders") { expired in
+            guard !expired else {
+                done.signal()
+                return
+            }
+            Task { @MainActor in
+                await update()
+                done.signal()
+            }
+            done.wait()
+        }
+    }
+
+    private static func update() async {
+        guard let drink = defaults.string(forKey: key) else {
+            await ReminderTray.keepNewest()
+            return
+        }
+        await ReminderTray.clearAfterDrink()
+        // The app may not run for hours, so work out the next reminders from here.
+        let store = WaterStore.shared
+        store.reload()
+        await ReminderScheduler.shared.rebuildNow(store: store)
+        if defaults.string(forKey: key) == drink { defaults.removeObject(forKey: key) }
     }
 }
 
@@ -60,6 +103,7 @@ struct GulpProvider: TimelineProvider {
             let midnight = Calendar.current.startOfDay(for: .now.addingTimeInterval(86_400))
             let next = min(midnight, Date.now.addingTimeInterval(30 * 60))
             completion(Timeline(entries: [entry], policy: .after(next)))
+            WidgetReminders.updateInBackground()
         }
     }
 

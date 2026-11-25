@@ -20,7 +20,7 @@ struct GulpApp: App {
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .active: AppServices.becameActive()
-            case .background: AppServices.scheduleBackgroundRefresh()
+            case .background: AppServices.enteredBackground()
             default: break
             }
         }
@@ -109,13 +109,19 @@ enum AppServices {
         ReminderScheduler.shared.reschedule(store: store)
         PhoneSync.shared.push(store: store)
         if case .logged = change {
+            Task { await ReminderTray.clearAfterDrink() }
             Task { await AIReminderCopy.refreshIfNeeded(store: store) }
         }
     }
 
+    /// Whether the user has had the app open, as opposed to iOS running it in the background.
+    private static var wasOpened = false
+
     static func becameActive() {
+        wasOpened = true
         let store = WaterStore.shared
         store.reload() // the widget may have logged drinks
+        Task { await ReminderTray.clear() }
         ReminderScheduler.shared.reschedule(store: store)
         PhoneSync.shared.push(store: store)
         Task {
@@ -125,7 +131,16 @@ enum AppServices {
         }
     }
 
+    static func enteredBackground() {
+        // Reminders that arrived while the app was open were seen as banners.
+        if wasOpened { Task { await ReminderTray.clear() } }
+        wasOpened = false
+        scheduleBackgroundRefresh()
+    }
+
     static func backgroundRefresh() async {
+        // First, while there's time: network work below can use up the whole refresh.
+        await ReminderTray.keepNewest()
         let store = WaterStore.shared
         store.reload()
         if store.settings.healthSync { await HealthService.shared.syncPending(store.todayEntries) }
@@ -136,8 +151,20 @@ enum AppServices {
     }
 
     static func scheduleBackgroundRefresh() {
+        let latest = Date.now.addingTimeInterval(2 * 3600)
+        submitRefresh(at: latest)
+        // Better: right after the next reminder, so it replaces the one before it. iOS still
+        // picks the real time. Finding that reminder is async, hence the safe date first.
+        Task {
+            guard let next = await ReminderScheduler.shared.nextPendingDate() else { return }
+            submitRefresh(at: min(next.addingTimeInterval(60), latest))
+        }
+    }
+
+    /// Submitting again replaces the request already queued.
+    private static func submitRefresh(at date: Date) {
         let request = BGAppRefreshTaskRequest(identifier: refreshTaskID)
-        request.earliestBeginDate = Date.now.addingTimeInterval(2 * 3600)
+        request.earliestBeginDate = date
         try? BGTaskScheduler.shared.submit(request)
     }
 }

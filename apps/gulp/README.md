@@ -24,6 +24,8 @@ Releasing it: see [docs/AppStore.md](docs/AppStore.md). It covers costs, listing
 - **Reminders**
   - Every 3 hours from 8 AM to 10 PM by default; interval and hours are configurable.
   - Each reminder says how much to drink: what's left of today's goal split across the remaining reminders.
+  - A reminder nobody acted on counts as not drunk, so the next one asks for a bit more (never over 1 L, and still less before bed).
+  - Only the latest reminder stays in Notification Center. iOS doesn't run the app when a reminder fires, so older ones go the next time Gulp or its widget gets to run. Opening Gulp, logging a drink or answering a reminder clears them all.
   - *Smart timing* skips a reminder if you drank in the last 45 minutes. It adds a catch-up nudge when you fall behind and asks for less in the two hours before bed.
   - Long-press a reminder for **Done**, **I drank a different amount…**, **Open Gulp** or **Snooze 30 min**.
   - Tapping a reminder opens the "How much did you drink?" sheet.

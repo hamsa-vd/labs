@@ -64,9 +64,25 @@
 		B00000000000000000000064 /* GulpWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = GulpWidget.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		B00000000000000000000070 /* Exceptions for "Gulp" folder in "GulpWidgetExtension" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Reminders/ReminderCopy.swift,
+				Reminders/ReminderScheduler.swift,
+				Services/Feedback.swift,
+				Services/GulpServer.swift,
+			);
+			target = B00000000000000000000020 /* GulpWidgetExtension */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		B00000000000000000000005 /* Gulp */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				B00000000000000000000070 /* Exceptions for "Gulp" folder in "GulpWidgetExtension" target */,
+			);
 			path = Gulp;
 			sourceTree = "<group>";
 		};

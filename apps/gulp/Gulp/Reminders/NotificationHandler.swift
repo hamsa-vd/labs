@@ -26,12 +26,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         return true
     }
 
-    /// Show reminders as banners even while the app is open.
+    /// Show reminders as banners even while the app is open. They can still end up in
+    /// Notification Center without `.list`, so leaving the app clears them there.
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        [.banner, .sound, .list]
+        [.banner, .sound]
     }
 
     func userNotificationCenter(
@@ -68,6 +69,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                 AppRouter.shared.logRequest = .init(suggestedML: suggested)
             }
         }
+
+        // They answered one reminder, so older ones have nothing left to ask. Then let the next
+        // reminder be worked out: iOS may suspend the app as soon as this returns.
+        await ReminderTray.clear()
+        await ReminderScheduler.shared.flush()
     }
 
     /// Accepts "350", "350ml", "0.5l", "1.5 L", "1 litre".
