@@ -6,9 +6,8 @@ struct HomeView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.scenePhase) private var scenePhase
-    @Binding var pearlTideLaunch: PearlTideLaunch?
+    @Binding var showsSunbreak: Bool
     let isActive: Bool
-    let whaleHidden: Bool
 
     @State private var customLog: AppRouter.LogRequest?
     /// Mouth open with "gulp!" right after a drink.
@@ -28,7 +27,6 @@ struct HomeView: View {
     /// 0 side-on, 180 facing you (see `WhaleMascot.turn`).
     @State private var whaleTurn: Double = 0
     @State private var whalePose: WhalePose = .side
-    @State private var whaleFrame: CGRect = .zero
     /// While it faces you, rings of water flow out from behind it; they stop starting at `wavesStop`.
     @State private var wavesStart: Date?
     @State private var wavesStop: Date?
@@ -87,8 +85,8 @@ struct HomeView: View {
         .onChange(of: isActive) { _, active in
             if !active { resetWhale() }
         }
-        .onChange(of: whaleHidden) { _, hidden in
-            if hidden { resetWhale() }
+        .onChange(of: showsSunbreak) { _, showing in
+            if showing { resetWhale() }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { resetWhale() }
@@ -148,8 +146,6 @@ struct HomeView: View {
                     Ripple(trigger: poke, delay: 0, lineWidth: 3)
                     Ripple(trigger: poke, delay: 0.18, lineWidth: 2)
                     if let wavesStart { FlowingRings(start: wavesStart, stop: wavesStop) }
-                    // The flat whale lives on Today; the 3D one only swims in once a game starts
-                    // (PearlTideDive takes over from this frame and hides this one).
                     WhaleMascot(progress: min(store.todayProgress, 1) - blown, size: 230, gulping: gulping,
                                 excited: whalePose != .side, overfull: store.isOverLimitToday,
                                 turn: whaleTurn)
@@ -215,15 +211,9 @@ struct HomeView: View {
             .accessibilityLabel("Gulp the whale, \(Int(min(store.todayProgress, 1) * 100)) percent full")
             .accessibilityHint(whalePose == .facing ? "Turns Gulp back around" : "Activate three times to invite Gulp to play.")
             .accessibilityAction { sayHi() }
-            .onGeometryChange(for: CGRect.self) { geometry in
-                geometry.frame(in: .global)
-            } action: { frame in
-                whaleFrame = frame
-            }
-            .opacity(whaleHidden ? 0 : 1)
             .frame(maxWidth: .infinity)
             .overlay(alignment: .leading) {
-                if whalePose == .facing && pearlTideLaunch == nil && isActive { playInvite }
+                if whalePose == .facing && !showsSunbreak && isActive { playInvite }
             }
 
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -276,10 +266,8 @@ struct HomeView: View {
 
     private var playInvite: some View {
         Button {
-            guard whalePose == .facing, pearlTideLaunch == nil else { return }
-            let hydration = PearlTideHydration(totalML: store.todayTotal, goalML: store.dailyGoalML,
-                                              limitML: store.dailyLimitML, fill: min(store.todayProgress, 1) - blown)
-            pearlTideLaunch = PearlTideLaunch(frame: whaleFrame, hydration: hydration)
+            guard whalePose == .facing, !showsSunbreak else { return }
+            showsSunbreak = true
             stopRings()
         } label: {
             VStack(spacing: 4) {
@@ -526,7 +514,7 @@ struct HomeView: View {
 
     /// Three quick activations open a fresh invitation.
     private func sayHi() {
-        guard isActive, pearlTideLaunch == nil else { return }
+        guard isActive, !showsSunbreak else { return }
         if whalePose == .facing {
             turnBack()
             return
@@ -585,7 +573,7 @@ struct HomeView: View {
                 stopRings()
                 try await Task.sleep(for: .seconds(voiceOver ? 13.5 : 6.5))
                 guard whalePose == pose, !Task.isCancelled else { return }
-                if pearlTideLaunch == nil { turnBack() }
+                if !showsSunbreak { turnBack() }
             case .turningBack:
                 try await Task.sleep(for: Self.spinTime)
                 guard whalePose == pose, !Task.isCancelled else { return }
