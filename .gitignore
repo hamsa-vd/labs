@@ -16,3 +16,4 @@ build/
 *.tsbuildinfo
 xcuserdata/
 *.wav
+*.blend1

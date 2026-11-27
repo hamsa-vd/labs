@@ -6,7 +6,20 @@ struct MainTabs: View {
 
     @Environment(AppRouter.self) private var router
     @State private var page: Page = .today
-    @State private var showsSunbreak = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Today asked for the game: the sea rises, then the game opens under it.
+    @State private var showsGame = false
+    @State private var presentsGame = false
+    /// When the sea started rising over Today. The game's curtain carries on from the same moment.
+    @State private var seaStart: Date?
+    /// Today's sea shows until the game is up over it.
+    @State private var seaOnToday = false
+    /// Where Today's whale is, for the opening's little whale to swim home to.
+    @State private var whaleFrame: CGRect = .zero
+    /// The opening plays once, on a cold start.
+    @State private var opening = !MainTabs.openingPlayed
+    @MainActor private static var openingPlayed = false
+    @Environment(WaterStore.self) private var store
     @State private var update: UpdateCheck.Release?
     @Environment(\.openURL) private var openURL
 
@@ -14,7 +27,7 @@ struct MainTabs: View {
         @Bindable var router = router
         VStack(spacing: 0) {
             TabView(selection: $page) {
-                HomeView(showsSunbreak: $showsSunbreak, isActive: page == .today)
+                HomeView(showsGame: $showsGame, whaleFrame: $whaleFrame, isActive: page == .today)
                     .tag(Page.today)
                     .toolbar(.hidden, for: .tabBar)
                 HistoryView()
@@ -28,17 +41,81 @@ struct MainTabs: View {
         }
         .background(Theme.bg.ignoresSafeArea())
         .overlay(alignment: .top) { updateToast }
+        .overlay {
+            if opening {
+                OpeningWhale(whale: whaleFrame, progress: min(store.todayProgress, 1),
+                             overfull: store.isOverLimitToday, finished: endOpening)
+                    .transition(.opacity)
+            }
+        }
+        .onAppear {
+            // Not over a reminder's log sheet, and not for those who'd rather have less motion.
+            if reduceMotion || router.logRequest != nil { opening = false }
+            MainTabs.openingPlayed = true
+        }
+        .overlay {
+            if seaOnToday {
+                DiveCurtain(start: seaStart, loaded: 0, close: cancelDive)
+                    .transition(.opacity)
+            }
+        }
+        #if DEBUG
+        .task {
+            // `-openGame 1` (or a number of seconds to wait) opens the game as if "Play a game?" were tapped, for testing the way in.
+            let delay = UserDefaults.standard.double(forKey: "openGame")
+            guard delay > 0 else { return }
+            try? await Task.sleep(for: .seconds(max(1.5, delay)))
+            showsGame = true
+        }
+        #endif
+        .onChange(of: showsGame) { _, show in
+            if show { Task { await diveIn() } }
+        }
+        .onChange(of: presentsGame) { _, shown in
+            if !shown { showsGame = false }
+        }
         .task(id: UpdateCheck.shared.available) { await showUpdate() }
-        .fullScreenCover(isPresented: $showsSunbreak) {
-            SunbreakView(isObscured: router.logRequest != nil)
+        .fullScreenCover(isPresented: $presentsGame) {
+            DeepglowView(isObscured: router.logRequest != nil, seaStart: seaStart)
                 .sheet(item: $router.logRequest) { req in
                     LogSheet(suggestedML: req.suggestedML, fromReminder: true)
                 }
         }
-        .sheet(item: Binding(get: { showsSunbreak ? nil : router.logRequest },
-                             set: { if !showsSunbreak { router.logRequest = $0 } })) { req in
+        .sheet(item: Binding(get: { showsGame ? nil : router.logRequest },
+                             set: { if !showsGame { router.logRequest = $0 } })) { req in
             LogSheet(suggestedML: req.suggestedML, fromReminder: true)
         }
+    }
+
+    /// The ✕ while the sea rises on Today: it drains away and the game never opens.
+    private func cancelDive() {
+        seaStart = nil
+        withAnimation(.easeOut(duration: 0.35)) { seaOnToday = false }
+        showsGame = false
+    }
+
+    private func endOpening() {
+        guard opening else { return }
+        withAnimation(.easeOut(duration: 0.35)) { opening = false }
+    }
+
+    /// The sea rises up Today, then the game opens under it with no slide, still covered
+    /// by the same sea until it has loaded (see `DeepglowView`).
+    private func diveIn() async {
+        let start: Date? = reduceMotion ? nil : .now
+        seaStart = start
+        if !reduceMotion {
+            seaOnToday = true
+            try? await Task.sleep(for: .seconds(DiveCurtain.riseTime))
+        }
+        // Left with the ✕ while the sea rose (or asked again since): this way in is over.
+        guard showsGame, seaStart == start else { return }
+        var instant = Transaction()
+        instant.disablesAnimations = true
+        withTransaction(instant) { presentsGame = true }
+        // Once the game is up over it, Today's sea can go.
+        try? await Task.sleep(for: .seconds(0.5))
+        seaOnToday = false
     }
 
     /// At the top, clear of Today's buttons and its undo bar.
@@ -65,7 +142,7 @@ struct MainTabs: View {
         // Let the app settle first. A tapped reminder's sheet or a game comes before this: it
         // tries again the next time the app opens.
         try? await Task.sleep(for: .seconds(1))
-        if !Task.isCancelled, router.logRequest == nil, !showsSunbreak {
+        if !Task.isCancelled, router.logRequest == nil, !showsGame {
             update = release
             UpdateCheck.shared.markShown()
             AccessibilityNotification.Announcement("A new Gulp is out").post()

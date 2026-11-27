@@ -6,7 +6,9 @@ struct HomeView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.scenePhase) private var scenePhase
-    @Binding var showsSunbreak: Bool
+    @Binding var showsGame: Bool
+    /// Where the whale sits on screen, for the app's opening to swim the little whale home to.
+    @Binding var whaleFrame: CGRect
     let isActive: Bool
 
     @State private var customLog: AppRouter.LogRequest?
@@ -85,8 +87,9 @@ struct HomeView: View {
         .onChange(of: isActive) { _, active in
             if !active { resetWhale() }
         }
-        .onChange(of: showsSunbreak) { _, showing in
-            if showing { resetWhale() }
+        .onChange(of: showsGame) { _, showing in
+            // Left facing you while the sea rises over it, so it doesn't snap round; reset once the game closes.
+            if !showing { resetWhale() }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { resetWhale() }
@@ -149,6 +152,7 @@ struct HomeView: View {
                     WhaleMascot(progress: min(store.todayProgress, 1) - blown, size: 230, gulping: gulping,
                                 excited: whalePose != .side, overfull: store.isOverLimitToday,
                                 turn: whaleTurn)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { whaleFrame = $0 }
                         .animation(reduceMotion ? nil : .timingCurve(0.2, 0.8, 0.2, 1, duration: 0.9),
                                    value: store.todayProgress)
                         .anchorPreference(key: BlowholeKey.self, value: .bounds) { $0 }
@@ -213,7 +217,7 @@ struct HomeView: View {
             .accessibilityAction { sayHi() }
             .frame(maxWidth: .infinity)
             .overlay(alignment: .leading) {
-                if whalePose == .facing && !showsSunbreak && isActive { playInvite }
+                if whalePose == .facing && !showsGame && isActive { playInvite }
             }
 
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -266,8 +270,8 @@ struct HomeView: View {
 
     private var playInvite: some View {
         Button {
-            guard whalePose == .facing, !showsSunbreak else { return }
-            showsSunbreak = true
+            guard whalePose == .facing, !showsGame else { return }
+            showsGame = true
             stopRings()
         } label: {
             VStack(spacing: 4) {
@@ -500,7 +504,7 @@ struct HomeView: View {
 
     /// Three quick activations open a fresh invitation.
     private func sayHi() {
-        guard isActive, !showsSunbreak else { return }
+        guard isActive, !showsGame else { return }
         if whalePose == .facing {
             turnBack()
             return
@@ -559,7 +563,7 @@ struct HomeView: View {
                 stopRings()
                 try await Task.sleep(for: .seconds(voiceOver ? 13.5 : 6.5))
                 guard whalePose == pose, !Task.isCancelled else { return }
-                if !showsSunbreak { turnBack() }
+                if !showsGame { turnBack() }
             case .turningBack:
                 try await Task.sleep(for: Self.spinTime)
                 guard whalePose == pose, !Task.isCancelled else { return }

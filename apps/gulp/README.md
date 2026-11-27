@@ -45,6 +45,19 @@ Releasing it: see [docs/AppStore.md](docs/AppStore.md). It covers costs, listing
 - **Fun bits**
   - One or two slow bubbles drift up the home screen, scroll with it, and magnify whatever they pass over (`Gulp/Views/BubbleLens.swift`). They're turned off with Reduce Motion.
   - Mascot moods, confetti at the goal, a streak counter and a weekly chart (tap a day to see its total).
+- **Deepglow** (`Gulp/Deepglow/`), a one-thumb dive game. Tap the whale on Today three times, then "Play a game?".
+  - Gulp dives from a sunlit reef through the twilight into the midnight zone. Drag to swim, flick to dart, tap to glow. Chains of sea sparkle keep its light up; pufferfish, seahorses, moon jellies, octopuses, gulper eels and anglerfish each react to it. The pitch is `docs/deepglow/1-pitch.md`.
+  - It's 3D (RealityKit), with photoscanned rocks and models in `Gulp/Deepglow/Art` (about 24 MB). Every sound is synthesised in code.
+  - It's offline and gives nothing in the water tracker. Glowseeds brought home and creatures met are kept in `UserDefaults` (`deepglow.*`) for the home reef, which is still to come.
+  - The ✕ leaves the dive and the speaker turns its sound off. A reminder's log sheet pauses it.
+  - On the way in, the sea rises slowly up Today and darkens into the dive's own blue, with its light rays (`Gulp/Views/DiveCurtain.swift`). A little whale in the middle fills with water as each of the ten models loads, over "Diving in…" and a percentage. When all are in, the sea clears and the little whale glides into Gulp's place. Each model load holds the main thread for a few hundred milliseconds (RealityKit loads on it), so the little whale is Core Animation (`Gulp/Views/DiveLoader.swift`) and keeps moving through those stalls, the sound cues are synthesised off the main thread, and the dive starts only once it's all in. A ✕ on the sea, where the game's own ✕ sits, leaves at any point on the way in. The loaded models and the synthesised sounds are kept for the rest of the session (and let go on a memory warning), so a second dive is in within about a second; only the first one after launch waits for them.
+  - Debug builds only: a tuning sheet (the sliders button), the end-of-dive details, and launch arguments for testing:
+    - `-openGame 1` opens the game at launch.
+    - `-startZone 1` or `2` starts in the twilight or the midnight zone.
+    - `-chunk <name>` puts that chunk first in the midnight zone (with `-startZone 2`); the names are in `Course.swift`.
+    - `-autopilot 1` plays whole dives by itself in fast-forward (`-autopilotSpeed 1` to watch at normal speed) and prints an `[Autopilot]` line per dive; `-autopilot 2` only swims.
+    - `-checkCourses 200` builds 200 random dives and checks each has a safe way down.
+  - It replaced Sunbreak Run.
 
 Requires iOS 18+ and watchOS 11+. There are no accounts. Drinks and body details stay on the device, in the `group.com.hamsa.gulp` App Group. `Shared/PrivacyInfo.xcprivacy` is the privacy manifest; it ships in the app, widget and watch app.
 
@@ -97,8 +110,11 @@ npx wrangler deploy
 | --- | --- |
 | `Shared/` | Models, `WaterStore` (App Group, shared by app, widget, Siri, Watch), `HydrationCalculator`, theme, mascot illustrations, privacy manifest |
 | `Gulp/` | iOS app: views, App Intents, reminders, services (Health, WeatherKit boost, Gulp server, Watch sync) |
+| `Gulp/Deepglow/` | Deepglow, the dive game: simulation, RealityKit stage, sound, and its 3D art |
 | `GulpWidget/` | WidgetKit extension with interactive add buttons |
 | `GulpWatch/` | watchOS app |
 | `Config/` | Info.plists, entitlements, xcconfigs (secrets gitignored) |
 | `backend/` | Cloudflare Worker and static site |
 | `docs/` | App Store release guide and screenshots |
+
+The launch screen (`UILaunchScreen` in `Config/Gulp-Info.plist`) is just Today's background (`LaunchBackground`), so a cold start never flashes white. Over the same colour, the app opens with `Gulp/Views/OpeningWhale.swift`: a little whale peeks up from the bottom, darts across, peeks down from the top right, then swims into its place on Today, growing to full size, and Today fades in round it. It plays once per cold start (not over a reminder's log sheet, nor with Reduce Motion), takes about three seconds, and a tap skips it. It's Core Animation, so it stays smooth while the app finishes starting.
