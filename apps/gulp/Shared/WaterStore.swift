@@ -93,10 +93,31 @@ final class WaterStore {
     /// Goal from profile (or manual), before today's weather/workout extras.
     var baseGoalML: Int {
         if let manual = settings.manualGoalML { return manual }
-        guard var profile = settings.profile else { return 2500 }
+        return baseGoalProfile.map(HydrationCalculator.dailyGoalML(for:)) ?? HydrationCalculator.defaultGoalML
+    }
+
+    private var baseGoalProfile: UserProfile? {
+        guard var profile = settings.profile else { return nil }
         // Live weather replaces the static climate setting.
         if settings.weatherBoost { profile.climate = .temperate }
-        return HydrationCalculator.dailyGoalML(for: profile)
+        return profile
+    }
+
+    func explainBaseGoal() -> [CalculationStep] {
+        if let profile = baseGoalProfile {
+            var steps = HydrationCalculator.explainGoal(for: profile, manualGoalML: settings.manualGoalML)
+            if settings.weatherBoost, let climate = settings.profile?.climate, climate.extraML != 0 {
+                steps.insert(.init("Hot days", "Live weather is on, so Gulp leaves the \(climate.label.lowercased()) climate adjustment out of your base goal."),
+                             at: settings.manualGoalML == nil ? 0 : 1)
+            }
+            return steps
+        }
+        let fallback = Volume.format(HydrationCalculator.defaultGoalML)
+        let startingGoal = CalculationStep("Starting goal", "Gulp starts at \(fallback) a day. Add your details for a personal suggestion.")
+        if let manual = settings.manualGoalML {
+            return [HydrationCalculator.manualGoalStep(manual), startingGoal]
+        }
+        return [startingGoal]
     }
 
     var calculatedGoalML: Int? {
@@ -115,10 +136,10 @@ final class WaterStore {
     var dailyLimitML: Int { limitML(forGoal: dailyGoalML) }
 
     /// The top of the healthy range for a day with this goal: the max you set (plus that day's
-    /// hot-day and workout extras), or the suggested one. Always at least 250 ml above the goal.
+    /// hot-day and workout extras and at least 250 ml above the goal), or the suggested one.
     func limitML(forGoal goal: Int) -> Int {
         guard let manual = settings.manualLimitML else { return HydrationCalculator.upperLimitML(forGoal: goal) }
-        return max(manual + max(goal - baseGoalML, 0), goal + 250)
+        return HydrationCalculator.manualLimitML(manual, forGoal: goal, baseGoal: baseGoalML)
     }
 
     func isOverLimit(total: Int, goal: Int) -> Bool { goal > 0 && total > limitML(forGoal: goal) }

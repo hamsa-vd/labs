@@ -9,6 +9,9 @@ enum BoostService {
     /// Re-check at most this often.
     private static let minInterval: TimeInterval = 45 * 60
     private static let weatherInterval: TimeInterval = 3 * 60 * 60
+    private static let weatherTiers: [(threshold: Double, extraML: Int)] = [(35, 750), (30, 500), (26, 250)]
+    private static let exerciseRate = 12
+    private static let exerciseCapML = 1500
 
     static func refresh(store: WaterStore, allowPrompts: Bool, force: Bool = false) async {
         let s = store.settings
@@ -50,19 +53,47 @@ enum BoostService {
 
     /// Based on "feels like" (heat + humidity) max for the day.
     static func weatherExtra(feelsLikeC t: Double) -> Int {
-        switch t {
-        case 35...: 750
-        case 30..<35: 500
-        case 26..<30: 250
-        default: 0
+        weatherTier(feelsLikeC: t)?.extraML ?? 0
+    }
+
+    private static func weatherTier(feelsLikeC t: Double) -> (threshold: Double, extraML: Int)? {
+        weatherTiers.first { t >= $0.threshold }
+    }
+
+    static func explainWeather(_ boost: DailyBoost, feelsLikeC t: Double) -> [CalculationStep] {
+        var steps = [CalculationStep("Feels like", "Today’s highest feels-like temperature is about \(HydrationCalculator.number(t)) °C.")]
+        if let tier = weatherTier(feelsLikeC: t) {
+            let threshold = Int(tier.threshold)
+            let next = weatherTiers.last { $0.threshold > tier.threshold }
+            let range = next.map { "\(threshold) to under \(Int($0.threshold)) °C" } ?? "\(threshold) °C and up"
+            steps.append(.init("Hot-day tier", "That falls in the \(range) range."))
         }
+        steps.append(.init("Gulp adds", Volume.format(boost.weatherML)))
+        return steps
     }
 
     /// ~0.7 L per hour of exercise; ignores short bursts, capped at 1.5 L.
     static func exerciseExtra(minutes: Int) -> Int {
         guard minutes >= 10 else { return 0 }
-        let ml = Double(minutes) * 12
-        return min(Int((ml / 50).rounded()) * 50, 1500)
+        return min(HydrationCalculator.roundedTo50(exerciseVolume(minutes: minutes)), exerciseCapML)
+    }
+
+    private static func exerciseVolume(minutes: Int) -> Double {
+        Double(minutes) * Double(exerciseRate)
+    }
+
+    static func explainExercise(_ boost: DailyBoost) -> [CalculationStep] {
+        let ml = exerciseVolume(minutes: boost.exerciseMinutes)
+        let rounded = HydrationCalculator.roundedTo50(ml)
+        var steps = [
+            CalculationStep("Exercise today", "\(boost.exerciseMinutes) min from Apple Health × \(exerciseRate) ml per min = \(HydrationCalculator.number(ml)) ml"),
+            CalculationStep("Rounding", "To the nearest 50 ml, that’s \(Volume.format(rounded)).")
+        ]
+        if rounded > exerciseCapML {
+            steps.append(.init("Workout cap", "The workout boost tops out at \(Volume.format(exerciseCapML))."))
+        }
+        steps.append(.init("Gulp adds", Volume.format(boost.exerciseML)))
+        return steps
     }
 }
 

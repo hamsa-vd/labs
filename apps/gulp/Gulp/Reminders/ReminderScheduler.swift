@@ -137,6 +137,64 @@ final class ReminderScheduler {
         var isWindDown = false
     }
 
+    static func nextReminderEstimate(store: WaterStore, now: Date = .now) -> (amountML: Int, steps: [CalculationStep])? {
+        let r = store.settings.reminders
+        let remaining = store.remainingToday
+        guard r.enabled, remaining > 0 else { return nil }
+        let cal = Calendar.current
+        var slots = upcomingSlots(for: r, now: now, calendar: cal)
+        let regularCount = slots.count
+        applySmartRules(to: &slots, store: store, status: status(store: store, now: now), now: now, calendar: cal)
+        guard let next = slots.first else { return nil }
+
+        let weights = slotWeights(slots)
+        let totalWeight = weights.reduce(0, +)
+        let raw = shareML(remaining: remaining, weight: weights[0], sharedBy: totalWeight)
+        let amount = roundUp(raw)
+        let time = next.date.formatted(date: .omitted, time: .shortened)
+        var steps = [CalculationStep("Left today", "\(Volume.format(store.dailyGoalML)) goal − \(Volume.format(store.todayTotal)) logged = \(Volume.format(remaining)) left")]
+        let catchUps = slots.filter(\.isCatchUp).count
+        let skipped = regularCount + catchUps - slots.count
+        if skipped > 0 {
+            steps.append(.init("Recent drink", "Smart timing skips \(skipped) of your upcoming reminders."))
+        }
+        if catchUps > 0 {
+            steps.append(.init("Catch-up", "Smart timing adds a nudge at \(time)."))
+        }
+        let windDownCount = slots.filter(\.isWindDown).count
+        if windDownCount > 0 {
+            steps.append(.init("Before bed", "Of your \(slots.count) remaining reminders, \(windDownCount) count as \(HydrationCalculator.number(windDownWeight)) of a share each."))
+            steps.append(.init("Next share", "\(Volume.format(remaining)) × \(HydrationCalculator.number(weights[0])) ÷ \(HydrationCalculator.number(totalWeight)) shares = about \(HydrationCalculator.number(raw)) ml"))
+        } else {
+            steps.append(.init("Next share", "\(Volume.format(remaining)) split across \(slots.count) remaining reminders = about \(HydrationCalculator.number(raw)) ml each"))
+        }
+        steps.append(.init("Rounding", "Gulp rounds up to the next 50 ml when needed."))
+        if raw > Double(maxSuggestionML) {
+            steps.append(.init("Reminder cap", "Gulp caps each reminder at \(Volume.format(maxSuggestionML))."))
+        }
+        steps.append(.init("Gulp suggests", "\(Volume.format(amount)) at \(time)"))
+        return (amount, steps)
+    }
+
+    private static func scheduledSlots(for r: ReminderSettings, on day: Date, calendar cal: Calendar) -> [Slot] {
+        slots(for: r, on: day, calendar: cal).map { date in
+            Slot(date: date, isWindDown: r.smart && cal.component(.hour, from: date) >= r.endHour - windDownHours)
+        }
+    }
+
+    private static func upcomingSlots(for r: ReminderSettings, now: Date, calendar cal: Calendar) -> [Slot] {
+        scheduledSlots(for: r, on: cal.startOfDay(for: now), calendar: cal)
+            .filter { $0.date > now.addingTimeInterval(60) }
+    }
+
+    private static func slotWeights(_ slots: [Slot]) -> [Double] {
+        slots.map { $0.isWindDown ? windDownWeight : 1.0 }
+    }
+
+    private static func shareML(remaining: Int, weight: Double, sharedBy: Double) -> Double {
+        Double(remaining) * weight / sharedBy
+    }
+
     /// One at a time, so a rebuild that started before the latest drink can't finish after the
     /// one that knows about it and put old reminders back.
     func rebuildNow(store: WaterStore) async {
@@ -177,25 +235,21 @@ final class ReminderScheduler {
             let remaining = isToday ? store.remainingToday : store.baseGoalML
             if remaining == 0 { continue } // goal hit today — let them be.
 
-            var slots = Self.slots(for: r, on: day, calendar: cal).map { date in
-                Slot(date: date, isWindDown: r.smart && cal.component(.hour, from: date) >= r.endHour - Self.windDownHours)
-            }
+            var slots = isToday ? Self.upcomingSlots(for: r, now: now, calendar: cal)
+                                : Self.scheduledSlots(for: r, on: day, calendar: cal)
             if isToday {
-                slots = slots.filter { $0.date > now.addingTimeInterval(60) }
-                if r.smart {
-                    applySmartRules(to: &slots, store: store, status: status, now: now, calendar: cal)
-                }
+                Self.applySmartRules(to: &slots, store: store, status: status, now: now, calendar: cal)
             }
             guard !slots.isEmpty else { continue }
 
-            let weights = slots.map { $0.isWindDown ? Self.windDownWeight : 1.0 }
+            let weights = Self.slotWeights(slots)
             let totalWeight = weights.reduce(0, +)
 
             for (i, slot) in slots.enumerated() {
                 // Nothing drunk since the last rebuild: what's left of the day's goal is shared
                 // out again from here on. Before bed the share stays small all the same.
                 let sharedBy = slot.isWindDown ? totalWeight : weights[i...].reduce(0, +)
-                let amount = Self.roundUp(Double(remaining) * weights[i] / sharedBy)
+                let amount = Self.roundUp(Self.shareML(remaining: remaining, weight: weights[i], sharedBy: sharedBy))
                 let copy = ReminderCopy.message(
                     index: messageIndex,
                     amountML: amount,
@@ -288,8 +342,9 @@ final class ReminderScheduler {
         return (request, date, logID, amount)
     }
 
-    private func applySmartRules(to slots: inout [Slot], store: WaterStore, status: Status, now: Date, calendar cal: Calendar) {
+    private static func applySmartRules(to slots: inout [Slot], store: WaterStore, status: Status, now: Date, calendar cal: Calendar) {
         let r = store.settings.reminders
+        guard r.smart else { return }
         let lastDrink = store.lastDrinkToday?.date
 
         // 1. You just drank — skip a reminder that would land right after.

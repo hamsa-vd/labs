@@ -40,7 +40,8 @@ struct OnboardingView: View {
             .padding(.horizontal, 28)
             Spacer()
             primaryButton("Let's go") { step = 1 }
-            Button("Skip, use 2.5 L a day") { finish(withProfile: false) }
+                .padding(.horizontal, 24)
+            Button("Skip, use \(Volume.format(HydrationCalculator.defaultGoalML)) a day") { finish(withProfile: false) }
                 .font(.subheadline.weight(.semibold))
                 .padding(.bottom)
         }
@@ -59,6 +60,7 @@ struct OnboardingView: View {
                 .foregroundStyle(Theme.ink.opacity(0.6))
                 .padding(.top, 4)
             primaryButton("Use \(Volume.format(HydrationCalculator.dailyGoalML(for: profile))) a day") { step = 2 }
+                .padding(.horizontal, 24)
                 .padding(.bottom)
         }
         .transition(.move(edge: .trailing).combined(with: .opacity))
@@ -91,6 +93,7 @@ struct OnboardingView: View {
                     finish(withProfile: true)
                 }
             }
+            .padding(.horizontal, 24)
             Button("Not now") {
                 store.settings.reminders.enabled = false
                 finish(withProfile: true)
@@ -105,13 +108,13 @@ struct OnboardingView: View {
         Button(action: action) {
             Text(title)
                 .font(.system(.headline, design: .rounded, weight: .bold))
+                .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 16)
                 .background(Theme.water, in: Capsule())
                 .foregroundStyle(.white)
         }
         .buttonStyle(SquishStyle())
-        .padding(.horizontal, 24)
     }
 
     private func finish(withProfile: Bool) {

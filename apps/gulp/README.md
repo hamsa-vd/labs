@@ -18,6 +18,7 @@ Releasing it: see [docs/AppStore.md](docs/AppStore.md). It covers costs, listing
   - Built from height, weight, age, sex, activity, climate and pregnancy.
   - Roughly 33 ml/kg (30 ml/kg if 65+), using adjusted body weight when BMI > 30, plus extras. Clamped to 1.5–5 L.
   - You can also set the goal manually. It's a general estimate, not medical advice.
+  - Tap **?** in onboarding or in Settings under Goal, About you, and Schedule to see how Gulp worked out your numbers.
 - **Smart goal**
   - *Hot-day boost*: today's maximum "feels like" temperature from Apple WeatherKit, at most every 3 hours, using approximate location rounded to about 1 km. Adds +250 / +500 / +750 ml at 26 / 30 / 35 °C. The Apple Weather mark and legal link are shown wherever the temperature is.
   - *Apple Health*: each drink is saved as Dietary Water. Height and weight can be imported. Exercise minutes add about 12 ml per minute, capped at 1.5 L.

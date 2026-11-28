@@ -24,8 +24,11 @@ struct SettingsView: View {
                     SiriCard(defaultML: store.settings.siriDefaultML)
                         .padding(.top, 16)
 
-                    group("Daily goal", foot: goalFoot) {
-                        navRow("Goal", value: goalValue) { GoalSettings() }
+                    group("Daily goal", foot: "Your usual range before today’s boosts.") {
+                        HStack(spacing: 0) {
+                            navRow("Goal", value: goalValue, wrapsValue: true) { GoalSettings() }
+                            CalculationInfoButton(title: "Daily goal and max", steps: store.explainBaseGoal() + limitSteps)
+                        }
                         divider
                         navRow("About you", value: store.settings.profile == nil ? "Not set" : profileSummary) {
                             AboutYouSettings()
@@ -164,12 +167,8 @@ struct SettingsView: View {
         return mine ? "\(range) · set by you" : "\(range) · suggested"
     }
 
-    private var goalFoot: String {
-        if let calc = store.calculatedGoalML {
-            let limit = HydrationCalculator.upperLimitML(forGoal: calc)
-            return "We suggest \(Volume.format(calc)) from your details, and up to \(Volume.format(limit)) is fine. A general estimate, not medical advice."
-        }
-        return "Add your height and weight to get a suggested goal."
+    private var limitSteps: [CalculationStep] {
+        HydrationCalculator.explainLimit(forGoal: store.baseGoalML, manual: store.settings.manualLimitML)
     }
 
     private var profileSummary: String {
@@ -244,12 +243,12 @@ struct SettingsView: View {
         Rectangle().fill(Theme.divider).frame(height: 1)
     }
 
-    private func navRow<Destination: View>(_ label: String, value: String,
+    private func navRow<Destination: View>(_ label: String, value: String, wrapsValue: Bool = false,
                                            @ViewBuilder destination: @escaping () -> Destination) -> some View {
         NavigationLink {
             destination()
         } label: {
-            rowLabel(label, value: value)
+            rowLabel(label, value: value, wrapsValue: wrapsValue)
         }
         .buttonStyle(RowPressStyle())
     }
@@ -261,7 +260,7 @@ struct SettingsView: View {
         .buttonStyle(RowPressStyle())
     }
 
-    private func rowLabel(_ label: String, value: String, symbol: String = "chevron.right") -> some View {
+    private func rowLabel(_ label: String, value: String, symbol: String = "chevron.right", wrapsValue: Bool = false) -> some View {
         HStack(spacing: 12) {
             Text(label)
                 .font(.text(16, .medium))
@@ -270,7 +269,8 @@ struct SettingsView: View {
             Text(value)
                 .font(.text(15))
                 .foregroundStyle(Theme.muted)
-                .lineLimit(1)
+                .lineLimit(wrapsValue ? nil : 1)
+                .multilineTextAlignment(.trailing)
             Image(systemName: symbol)
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Theme.muted.opacity(0.6))
@@ -473,19 +473,31 @@ private struct GoalSettings: View {
         )
         DetailForm(title: "Goal") {
             Section {
-                LabeledContent("Today’s goal") {
-                    Text(Volume.format(store.dailyGoalML))
-                        .font(.display(17, .black))
-                        .foregroundStyle(Theme.primary)
+                HStack(spacing: 0) {
+                    LabeledContent("Today’s goal") {
+                        Text(Volume.format(store.dailyGoalML))
+                            .font(.display(17, .black))
+                            .foregroundStyle(Theme.primary)
+                    }
+                    if store.settings.profile != nil || store.settings.manualGoalML != nil || (store.todayBoost?.totalML ?? 0) > 0 {
+                        CalculationInfoButton(title: "Today’s goal", steps: todayGoalSteps)
+                    }
                 }
                 if let boost = store.todayBoost, boost.totalML > 0 {
                     LabeledContent("Base goal", value: Volume.format(store.baseGoalML))
                     if boost.weatherML > 0, let t = boost.feelsLikeC {
-                        LabeledContent("Hot day (feels \(Int(t.rounded())) °C)", value: "+\(Volume.format(boost.weatherML))")
+                        HStack(spacing: 0) {
+                            LabeledContent("Hot day (feels \(Int(t.rounded())) °C)", value: "+\(Volume.format(boost.weatherML))")
+                            CalculationInfoButton(title: "Hot-day boost", steps: BoostService.explainWeather(boost, feelsLikeC: t),
+                                                  showsWeatherAttribution: true)
+                        }
                         WeatherAttributionView()
                     }
                     if boost.exerciseML > 0 {
-                        LabeledContent("Workout (\(boost.exerciseMinutes) min)", value: "+\(Volume.format(boost.exerciseML))")
+                        HStack(spacing: 0) {
+                            LabeledContent("Workout (\(boost.exerciseMinutes) min)", value: "+\(Volume.format(boost.exerciseML))")
+                            CalculationInfoButton(title: "Workout boost", steps: BoostService.explainExercise(boost))
+                        }
                     }
                 }
             }
@@ -498,8 +510,8 @@ private struct GoalSettings: View {
                     }
                 }
             } footer: {
-                if let calc = store.calculatedGoalML {
-                    Text("Based on your details we suggest \(Volume.format(calc)) a day. This is a general estimate, not medical advice. Follow your doctor’s guidance if you have kidney, heart or other conditions.")
+                if store.settings.profile != nil {
+                    Text("Gulp suggests a goal based on your details. This is a general estimate, not medical advice. Follow your doctor’s guidance if you have kidney, heart or other conditions.")
                 } else {
                     Text("Add your height, weight and activity under About you to get a suggested goal.")
                 }
@@ -509,17 +521,35 @@ private struct GoalSettings: View {
                 if let manual = store.settings.manualLimitML {
                     Stepper(value: Binding(get: { manual }, set: { store.settings.manualLimitML = $0 }),
                             in: limitRange, step: 100) {
-                        LabeledContent("Max a day", value: Volume.format(manual))
+                        LabeledContent("My max", value: Volume.format(manual))
                     }
-                } else {
-                    LabeledContent("Max a day", value: Volume.format(store.limitML(forGoal: store.baseGoalML)))
+                }
+                let max = store.limitML(forGoal: store.baseGoalML)
+                if max != store.settings.manualLimitML {
+                    HStack(spacing: 0) {
+                        LabeledContent("Max a day", value: Volume.format(max))
+                        CalculationInfoButton(title: "Daily max",
+                                              steps: HydrationCalculator.explainLimit(forGoal: store.baseGoalML, manual: store.settings.manualLimitML))
+                    }
                 }
             } header: {
                 Text("Healthy range")
             } footer: {
-                Text("Your goal is the bottom of the range. Past the max, Today, History and Apple Watch turn red and Gulp gets too full. Hot days and workouts add to both. We suggest \(Volume.format(HydrationCalculator.upperLimitML(forGoal: store.baseGoalML))) for a \(Volume.format(store.baseGoalML)) goal.")
+                Text("Your goal is the bottom of the range. Past the max, Today, History and Apple Watch turn red and Gulp gets too full. Hot days and workouts can raise today’s range.")
             }
         }
+    }
+
+    private var todayGoalSteps: [CalculationStep] {
+        var steps = store.explainBaseGoal()
+        if let boost = store.todayBoost, boost.totalML > 0 {
+            let base = Volume.format(store.baseGoalML)
+            var parts = ["\(base) base goal"]
+            if boost.weatherML > 0 { parts.append("\(Volume.format(boost.weatherML)) for heat") }
+            if boost.exerciseML > 0 { parts.append("\(Volume.format(boost.exerciseML)) for workouts") }
+            steps.append(.init("Today’s goal", "\(parts.joined(separator: " + ")) = \(Volume.format(store.dailyGoalML))"))
+        }
+        return steps
     }
 
     private var usingManualLimit: Binding<Bool> {
@@ -565,7 +595,7 @@ private struct AboutYouSettings: View {
         ProfileEditor(profile: Binding(
             get: { store.settings.profile ?? UserProfile() },
             set: { store.settings.profile = $0 }
-        ))
+        ), manualGoalML: store.settings.manualGoalML)
         .navigationTitle("About you")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
@@ -681,7 +711,20 @@ private struct ScheduleSettings: View {
                     Picker("Until", selection: r.endHour) {
                         ForEach(0..<24, id: \.self) { Text(hourLabel($0)).tag($0) }
                     }
-                    LabeledContent("Reminders per day", value: "\(slotsPerDay)")
+                    let now = Date.now
+                    let slots = ReminderScheduler.slots(for: store.settings.reminders, on: now, calendar: .current)
+                    HStack(spacing: 0) {
+                        LabeledContent("Reminders per day", value: "\(slots.count)")
+                        CalculationInfoButton(title: "Reminders per day", steps: scheduleSteps(slots: slots))
+                    }
+                    TimelineView(.everyMinute) { context in
+                        if let next = ReminderScheduler.nextReminderEstimate(store: store, now: context.date) {
+                            HStack(spacing: 0) {
+                                LabeledContent("Next reminder estimate", value: Volume.format(next.amountML))
+                                CalculationInfoButton(title: "Next reminder amount", steps: next.steps)
+                            }
+                        }
+                    }
                 }
             } footer: {
                 Text("Each reminder tells you how much to drink: what’s left of today’s goal split across the remaining reminders. Long-press a reminder to mark it done, type a different amount or snooze.")
@@ -689,8 +732,24 @@ private struct ScheduleSettings: View {
         }
     }
 
-    private var slotsPerDay: Int {
-        ReminderScheduler.slots(for: store.settings.reminders, on: .now, calendar: .current).count
+    private func scheduleSteps(slots: [Date]) -> [CalculationStep] {
+        let r = store.settings.reminders
+        let from = hourLabel(r.startHour)
+        let until = hourLabel(r.endHour)
+        if r.endHour < r.startHour {
+            return [.init("Reminder hours", "\(until) is before \(from), so Gulp plans 0 reminders.")]
+        }
+        let hours = max(r.intervalHours, 1)
+        let interval = hours == 1 ? "hour" : "\(hours) hours"
+        let times = slots.map { $0.formatted(date: .omitted, time: .shortened) }.joined(separator: ", ")
+        var steps = [
+            CalculationStep("Your schedule", "Gulp starts at \(from) and counts every \(interval) through \(until)."),
+            CalculationStep("Planned reminders (\(slots.count))", times)
+        ]
+        if r.smart {
+            steps.append(.init("Smart timing", "Gulp may skip one after a drink or add a catch-up reminder."))
+        }
+        return steps
     }
 
     private func hourLabel(_ h: Int) -> String {
@@ -739,6 +798,7 @@ private struct SiriAmountSettings: View {
 /// Height, weight and lifestyle — shared by onboarding and settings.
 struct ProfileEditor: View {
     @Binding var profile: UserProfile
+    var manualGoalML: Int?
 
     var body: some View {
         Form {
@@ -762,15 +822,19 @@ struct ProfileEditor: View {
                 Toggle("Pregnant or breastfeeding", isOn: $profile.isPregnantOrNursing)
             }
             Section {
-                LabeledContent("Suggested") {
-                    Text(Volume.format(HydrationCalculator.dailyGoalML(for: profile)))
-                        .font(.display(20, .black))
-                        .foregroundStyle(Theme.primary)
-                        .contentTransition(.numericText())
-                        .animation(.snappy, value: profile)
+                HStack(spacing: 0) {
+                    LabeledContent("Suggested") {
+                        Text(Volume.format(HydrationCalculator.dailyGoalML(for: profile)))
+                            .font(.display(20, .black))
+                            .foregroundStyle(Theme.primary)
+                            .contentTransition(.numericText())
+                            .animation(.snappy, value: profile)
+                    }
+                    CalculationInfoButton(title: "Suggested goal",
+                                          steps: HydrationCalculator.explainGoal(for: profile, manualGoalML: manualGoalML))
                 }
             } footer: {
-                Text("About 33 ml per kg of body weight (30 ml if 65+), adjusted for height when BMI is over 30, plus extra for activity, heat and pregnancy. With Hot days on, live weather replaces the climate setting.")
+                Text("With Hot days on, live weather replaces the climate setting in your daily goal.")
             }
         }
         .scrollContentBackground(.hidden)
