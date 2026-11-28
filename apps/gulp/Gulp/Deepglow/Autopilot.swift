@@ -35,12 +35,13 @@ final class Autopilot {
     private var allSwingGained: Double = 0
 
     static func fromLaunch() -> Autopilot? {
-        #if !DEBUG
-        return nil
-        #endif
+        #if DEBUG
         guard let raw = UserDefaults.standard.string(forKey: "autopilot"), let n = Int(raw),
               let style = Style(rawValue: n) else { return nil }
         return Autopilot(style: style)
+        #else
+        return nil
+        #endif
     }
 
     init(style: Style) { self.style = style }

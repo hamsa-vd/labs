@@ -1537,8 +1537,8 @@ final class DiveStage {
     }
 
     /// A soft light (Gulp's light blue unless told otherwise), fading from the middle to nothing at the edge.
-    private static func haloMaterial(_ color: UIColor = glowColor) -> UnlitMaterial {
-        var material = UnlitMaterial(color: color)
+    private static func haloMaterial(_ color: UIColor? = nil) -> UnlitMaterial {
+        var material = UnlitMaterial(color: color ?? glowColor)
         // Two-sided, so a halo on a creature that turns round still shows.
         material.faceCulling = .none
         if let mask = haloMask {

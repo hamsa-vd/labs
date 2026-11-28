@@ -10,9 +10,7 @@ import Foundation
 @MainActor
 enum CourseCheck {
     static func runFromLaunch() {
-        #if !DEBUG
-        return
-        #endif
+        #if DEBUG
         let count = UserDefaults.standard.integer(forKey: "checkCourses")
         guard count > 0 else { return }
         let w: CGFloat = 402
@@ -35,6 +33,7 @@ enum CourseCheck {
         for (name, n) in spots.sorted(by: { $0.value > $1.value }) {
             print("[CourseCheck]   \(name): \(n)")
         }
+        #endif
     }
 
     /// The highest y that Gulp can't get below, or nil if the last lamp can be reached.
