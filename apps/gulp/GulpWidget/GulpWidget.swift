@@ -6,6 +6,7 @@ import WidgetKit
 struct GulpWidgetBundle: WidgetBundle {
     var body: some Widget {
         GulpProgressWidget()
+        ReminderLiveActivityView()
     }
 }
 
@@ -27,6 +28,7 @@ struct AddWaterIntent: AppIntent {
         WaterStore.shared.log(amountML, source: .widget)
         // Reminders are updated by the refresh that follows: taps are ignored until this returns.
         WidgetReminders.drinkLogged()
+        await ReminderLiveActivity.endPresented()
         return .result()
     }
 }

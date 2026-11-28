@@ -10,9 +10,17 @@ enum ReminderTray {
     static let requestPrefix = "hydrate-"
     static let snoozeID = requestPrefix + "snooze"
 
+    static func matchesOneOff(_ identifier: String, kind: String) -> Bool {
+        identifier == kind || identifier.hasPrefix(kind + "-")
+    }
+
     /// After a drink, the reminders showing (and any snoozed one) have done their job.
     static func clearAfterDrink() async {
-        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [snoozeID])
+        let center = UNUserNotificationCenter.current()
+        let snoozes = await center.pendingNotificationRequests()
+            .map(\.identifier)
+            .filter { matchesOneOff($0, kind: snoozeID) }
+        if !snoozes.isEmpty { center.removePendingNotificationRequests(withIdentifiers: snoozes) }
         await clear()
     }
 

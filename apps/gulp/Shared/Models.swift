@@ -80,6 +80,7 @@ struct UserProfile: Codable, Equatable {
 
 struct ReminderSettings: Codable, Equatable {
     var enabled = true
+    var showLiveActivity = true
     var intervalHours = 3
     /// Hour of day (0–23) reminders begin.
     var startHour = 8
@@ -161,6 +162,7 @@ extension ReminderSettings {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = ReminderSettings()
         enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? d.enabled
+        showLiveActivity = try c.decodeIfPresent(Bool.self, forKey: .showLiveActivity) ?? d.showLiveActivity
         intervalHours = try c.decodeIfPresent(Int.self, forKey: .intervalHours) ?? d.intervalHours
         startHour = try c.decodeIfPresent(Int.self, forKey: .startHour) ?? d.startHour
         endHour = try c.decodeIfPresent(Int.self, forKey: .endHour) ?? d.endHour

@@ -16,6 +16,11 @@ struct GulpApp: App {
                 .modifier(AppearanceModifier())
                 .environment(WaterStore.shared)
                 .environment(AppRouter.shared)
+                .onOpenURL { url in
+                    if let ml = ReminderActivityAttributes.amount(fromLogURL: url) {
+                        AppRouter.shared.logRequest = .init(suggestedML: ml)
+                    }
+                }
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
@@ -54,7 +59,23 @@ enum AppServices {
         if ProcessInfo.processInfo.arguments.contains("-seedDemoData") { seedDemoData(store) }
         #endif
         store.onChange = { change in handle(change) }
+        ReminderScheduler.shared.scheduleLiveActivity = { attributes, state in
+            ReminderLiveActivity.schedule(for: state.fireDate, amount: state.amountML,
+                                          consumedML: state.consumedML, goalML: state.goalML,
+                                          attributes: attributes)
+        }
+        Task { await ReminderLiveActivity.endExpired() }
         PhoneSync.shared.start()
+        #if DEBUG
+        // Once per launch, after the launch-time reschedule has settled. (Waiting for
+        // `becameActive` missed some cold launches, where the scene phase never changed.)
+        if ProcessInfo.processInfo.arguments.contains("-liveActivityTestIn60") {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(2))
+                await ReminderScheduler.shared.scheduleLiveActivityTest()
+            }
+        }
+        #endif
     }
 
     #if DEBUG
@@ -109,6 +130,7 @@ enum AppServices {
         ReminderScheduler.shared.reschedule(store: store)
         PhoneSync.shared.push(store: store)
         if case .logged = change {
+            Task { await ReminderLiveActivity.endPresented() }
             Task { await ReminderTray.clearAfterDrink() }
             Task { await AIReminderCopy.refreshIfNeeded(store: store) }
         }
@@ -121,6 +143,7 @@ enum AppServices {
         wasOpened = true
         let store = WaterStore.shared
         store.reload() // the widget may have logged drinks
+        Task { await ReminderLiveActivity.endExpired() }
         Task { await ReminderTray.clear() }
         ReminderScheduler.shared.reschedule(store: store)
         PhoneSync.shared.push(store: store)

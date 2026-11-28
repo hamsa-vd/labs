@@ -32,40 +32,47 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        [.banner, .sound]
+        await ReminderLiveActivity.endExpired()
+        await ReminderLiveActivity.presentInForeground(notification, store: WaterStore.shared)
+        return [.banner, .sound]
     }
 
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse
     ) async {
-        let info = response.notification.request.content.userInfo
+        let request = response.notification.request
+        let info = request.content.userInfo
         let suggested = (info[ReminderScheduler.amountKey] as? Int) ?? 250
         let action = response.actionIdentifier
         let typed = (response as? UNTextInputNotificationResponse)?.userText
+        let logID = ReminderScheduler.logID(in: request)
 
-        await MainActor.run {
-            let store = WaterStore.shared
-            switch action {
-            case ReminderScheduler.markDoneAction:
-                store.log(suggested, source: .reminder)
+        await ReminderLiveActivity.endExpired()
+        await ReminderLiveActivity.endPresented(through: response.notification.date, logID: logID)
 
-            case ReminderScheduler.typeAmountAction:
-                if let ml = Self.parseAmount(typed ?? "") {
-                    store.log(ml, source: .reminder)
-                } else {
-                    // Couldn't read it — make sure they still get to log something.
-                    ReminderScheduler.shared.snooze(minutes: 5, suggestedML: suggested)
-                }
+        switch action {
+        case ReminderScheduler.markDoneAction:
+            await ReminderScheduler.shared.logReminder(suggested, id: logID)
+            return
 
-            case ReminderScheduler.snoozeAction:
-                ReminderScheduler.shared.snooze(suggestedML: suggested)
+        case ReminderScheduler.typeAmountAction:
+            if let ml = Self.parseAmount(typed ?? "") {
+                await ReminderScheduler.shared.logReminder(ml, id: logID)
+                return
+            }
+            // Couldn't read it — make sure they still get to log something.
+            await ReminderScheduler.shared.snooze(minutes: 5, suggestedML: suggested)
 
-            case UNNotificationDismissActionIdentifier:
-                break
+        case ReminderScheduler.snoozeAction:
+            await ReminderScheduler.shared.snooze(suggestedML: suggested)
 
-            default:
-                // Tapped the banner itself, or "Open app".
+        case UNNotificationDismissActionIdentifier:
+            break
+
+        default:
+            // Tapped the banner itself, or "Open app".
+            await MainActor.run {
                 AppRouter.shared.logRequest = .init(suggestedML: suggested)
             }
         }

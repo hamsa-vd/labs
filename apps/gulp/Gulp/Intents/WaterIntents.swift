@@ -19,6 +19,8 @@ struct RecordWaterIntent: AppIntent {
         let store = WaterStore.shared
         let amount = amountML ?? store.settings.siriDefaultML
         store.log(amount, source: .siri)
+        await ReminderLiveActivity.endPresented()
+        await ReminderScheduler.shared.flush()
 
         let dialog: IntentDialog
         if store.remainingToday == 0 {
@@ -111,6 +113,8 @@ struct RecordCustomAmountIntent: AppIntent {
 private func logWater(_ ml: Int) async throws -> some IntentResult & ProvidesDialog & ShowsSnippetView {
     let store = WaterStore.shared
     store.log(ml, source: .siri)
+    await ReminderLiveActivity.endPresented()
+    await ReminderScheduler.shared.flush()
     let dialog: IntentDialog = store.remainingToday == 0
         ? "Logged \(Volume.format(ml)). Goal reached — \(Volume.format(store.todayTotal)) today!"
         : "Logged \(Volume.format(ml)). \(Volume.format(store.remainingToday)) to go today."

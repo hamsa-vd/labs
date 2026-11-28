@@ -29,6 +29,10 @@ Releasing it: see [docs/AppStore.md](docs/AppStore.md). It covers costs, listing
   - *Smart timing* skips a reminder if you drank in the last 45 minutes. It adds a catch-up nudge when you fall behind and asks for less in the two hours before bed.
   - Long-press a reminder for **Done**, **I drank a different amount…**, **Open Gulp** or **Snooze 30 min**.
   - Tapping a reminder opens the "How much did you drink?" sheet.
+  - On iOS 26 and later, Gulp schedules a local Live Activity for the next reminder. The whale and suggested amount appear in the Dynamic Island, and the expanded view and Lock Screen show progress and a **Done** button that logs the suggested amount. Tapping anywhere else opens Gulp’s Add water sheet with that amount ready, like tapping the reminder.
+  - After two minutes, the Live Activity goes quiet and hides **Done**. Gulp removes expired activities the next time it runs. Later reminders still arrive as notifications while Gulp waits for its next opportunity to schedule an activity.
+  - On iOS 18–25, the Live Activity starts only if the reminder arrives while Gulp is in the foreground. It goes quiet after two minutes and Gulp dismisses it if the app is still running.
+  - **Settings → Reminders → Schedule → Show in Dynamic Island** controls the Live Activity on iOS 26 and later. It’s on by default.
 - **Gulp AI** (optional, off until the user agrees to a consent prompt)
   - Cloudflare Workers AI writes fresh reminder messages a few times a day, through the Gulp server.
   - Only the day, reminder times, progress %, goal, streak and a hot-day flag are sent. Never Health data, location or body details.
@@ -81,6 +85,8 @@ xcodebuild -project Gulp.xcodeproj -scheme Gulp \
 ```
 
 To fill the app with a believable week (Debug builds only): `xcrun simctl launch booted com.hamsa.gulp -seedDemoData`.
+
+Add `-liveActivityTestIn60` in a Debug build to queue a 250 ml reminder for one minute after launch. Allow notifications if prompted.
 
 ## Backend: gulp.the-dev.uk
 

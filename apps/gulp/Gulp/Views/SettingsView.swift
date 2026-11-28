@@ -669,6 +669,9 @@ private struct ScheduleSettings: View {
                         }
                     }
                 if store.settings.reminders.enabled {
+                    if #available(iOS 26.0, *) {
+                        Toggle("Show in Dynamic Island", isOn: r.showLiveActivity)
+                    }
                     Stepper(value: r.intervalHours, in: 1...6) {
                         LabeledContent("Every", value: "\(store.settings.reminders.intervalHours) hour\(store.settings.reminders.intervalHours == 1 ? "" : "s")")
                     }

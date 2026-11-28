@@ -1,4 +1,6 @@
+import ActivityKit
 import Foundation
+import OSLog
 import UserNotifications
 
 /// Schedules "time to drink" reminders every N hours inside the waking window.
@@ -22,6 +24,11 @@ final class ReminderScheduler {
     static let openLogAction = "OPEN_LOG"
     static let snoozeAction = "SNOOZE"
     static let amountKey = "suggestedML"
+    private static let logger = Logger(subsystem: "com.hamsa.gulp", category: "ReminderScheduler")
+    private static let logIDKey = "reminderLogID"
+    #if DEBUG
+    private static let debugID = requestPrefix + "live-activity-test"
+    #endif
 
     /// More than ~1 L in one go isn't great for you, so suggestions are capped.
     static let maxSuggestionML = 1000
@@ -37,6 +44,9 @@ final class ReminderScheduler {
     private var pendingTask: Task<Void, Never>?
     private var rebuildTask: Task<Void, Never>?
 
+    /// Only the app installs this. The widget can still reconcile pending activities when it rebuilds.
+    var scheduleLiveActivity: (@MainActor (ReminderActivityAttributes, ReminderActivityAttributes.ContentState) -> Void)?
+
     enum Status: String {
         case behind, onTrack = "on_track", ahead, done
     }
@@ -47,6 +57,10 @@ final class ReminderScheduler {
 
     func authorizationStatus() async -> UNAuthorizationStatus {
         await center.notificationSettings().authorizationStatus
+    }
+
+    static func isAuthorized(_ status: UNAuthorizationStatus) -> Bool {
+        status == .authorized || status == .provisional || status == .ephemeral
     }
 
     /// Debounced so rapid settings edits (sliders, steppers) don't thrash the queue.
@@ -136,13 +150,20 @@ final class ReminderScheduler {
     }
 
     private func rebuild(store: WaterStore) async {
+        await ReminderLiveActivity.endExpired()
         let pending = await center.pendingNotificationRequests()
-        let ours = pending.map(\.identifier).filter { $0.hasPrefix(Self.requestPrefix) && $0 != Self.snoozeID }
-        center.removePendingNotificationRequests(withIdentifiers: ours)
+        let regular = pending.filter { $0.identifier.hasPrefix(Self.requestPrefix) && !Self.isOneOff($0) }
+        center.removePendingNotificationRequests(withIdentifiers: regular.map(\.identifier))
+        let logIDs = Dictionary(uniqueKeysWithValues: regular.compactMap { request in
+            Self.logID(in: request).map { (request.identifier, $0) }
+        })
 
         let r = store.settings.reminders
         let auth = await authorizationStatus()
-        guard r.enabled, auth == .authorized || auth == .provisional || auth == .ephemeral else { return }
+        guard r.enabled, Self.isAuthorized(auth) else {
+            await ReminderLiveActivity.endAll()
+            return
+        }
 
         let cal = Calendar.current
         let now = Date.now
@@ -198,12 +219,12 @@ final class ReminderScheduler {
                 content.body = copy.body
                 content.sound = Sound.reminder
                 content.categoryIdentifier = Self.categoryID(for: amount)
-                content.userInfo = [Self.amountKey: amount]
                 content.threadIdentifier = "hydrate"
 
                 let comps = cal.dateComponents([.year, .month, .day, .hour, .minute], from: slot.date)
                 let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
                 let id = Self.requestPrefix + ISO8601DateFormatter().string(from: slot.date)
+                content.userInfo = [Self.amountKey: amount, Self.logIDKey: (logIDs[id] ?? UUID()).uuidString]
                 requests.append(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
                 if requests.count >= maxPending { break }
             }
@@ -211,9 +232,60 @@ final class ReminderScheduler {
         }
 
         registerCategories()
+        var scheduled = pending.filter(Self.isOneOff)
         for request in requests {
-            try? await center.add(request)
+            if (try? await center.add(request)) != nil { scheduled.append(request) }
         }
+        await reconcileLiveActivity(with: scheduled, store: store)
+    }
+
+    private func reconcileLiveActivity(with requests: [UNNotificationRequest], store: WaterStore) async {
+        guard #available(iOS 26.0, *) else { return }
+        let r = store.settings.reminders
+        guard r.enabled, r.showLiveActivity, ActivityAuthorizationInfo().areActivitiesEnabled else {
+            await ReminderLiveActivity.endAll()
+            return
+        }
+        let now = Date.now
+        let cal = Calendar.current
+        let candidates = requests.compactMap { request in
+            liveActivityCandidate(for: request, after: now, store: store)
+        }
+        let earliest = candidates.min { $0.date < $1.date }
+        #if DEBUG
+        let next = candidates.first { Self.isDebugRequest($0.request) } ?? earliest
+        #else
+        let next = earliest
+        #endif
+
+        guard let next else {
+            _ = await ReminderLiveActivity.keepPending(matching: nil, state: nil)
+            return
+        }
+        // The widget can't request activities, so it leaves an upcoming one for the app to refresh.
+        guard let scheduleLiveActivity else { return }
+        let attributes = ReminderActivityAttributes(
+            logID: next.logID, title: next.request.content.title, body: next.request.content.body
+        )
+        let isToday = cal.isDateInToday(next.date)
+        let state = ReminderActivityAttributes.ContentState(
+            amountML: next.amountML, consumedML: isToday ? store.todayTotal : 0,
+            goalML: isToday ? store.dailyGoalML : store.baseGoalML, fireDate: next.date
+        )
+        if !(await ReminderLiveActivity.keepPending(matching: attributes, state: state)) {
+            scheduleLiveActivity(attributes, state)
+        }
+    }
+
+    private func liveActivityCandidate(
+        for request: UNNotificationRequest, after now: Date, store: WaterStore
+    ) -> (request: UNNotificationRequest, date: Date, logID: UUID, amountML: Int)? {
+        guard request.identifier.hasPrefix(Self.requestPrefix),
+              let date = (request.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate(), date > now,
+              let logID = Self.logID(in: request),
+              let amount = request.content.userInfo[Self.amountKey] as? Int,
+              Self.shouldPresent(request, at: date, store: store) else { return nil }
+        return (request, date, logID, amount)
     }
 
     private func applySmartRules(to slots: inout [Slot], store: WaterStore, status: Status, now: Date, calendar cal: Calendar) {
@@ -244,16 +316,105 @@ final class ReminderScheduler {
         slots.insert(Slot(date: catchUp, isCatchUp: true), at: 0)
     }
 
-    func snooze(minutes: Int = 30, suggestedML: Int) {
+    func snooze(minutes: Int = 30, suggestedML: Int) async {
+        await addOneOff(
+            id: Self.snoozeID, after: TimeInterval(minutes * 60), amountML: suggestedML,
+            title: "Snooze's over 💧", body: "Drink \(Volume.format(suggestedML)) now."
+        )
+    }
+
+    #if DEBUG
+    func scheduleLiveActivityTest() async {
+        guard WaterStore.shared.settings.reminders.enabled else { return }
+        if await authorizationStatus() == .notDetermined { _ = await requestAuthorization() }
+        guard Self.isAuthorized(await authorizationStatus()) else { return }
+        await addOneOff(id: Self.debugID, after: 60, amountML: 250,
+                        title: "Sip o'clock 💧", body: "Gulp says: \(Volume.format(250)) now, please.")
+    }
+    #endif
+
+    private func addOneOff(id: String, after seconds: TimeInterval, amountML: Int, title: String, body: String) async {
+        let logID = UUID().uuidString
         let content = UNMutableNotificationContent()
-        content.title = "Snooze's over 💧"
-        content.body = "Drink \(Volume.format(suggestedML)) now."
+        content.title = title
+        content.body = body
         content.sound = Sound.reminder
-        content.categoryIdentifier = Self.categoryID(for: suggestedML)
-        content.userInfo = [Self.amountKey: suggestedML]
+        content.categoryIdentifier = Self.categoryID(for: amountML)
+        content.userInfo = [Self.amountKey: amountML, Self.logIDKey: logID]
         content.threadIdentifier = "hydrate"
-        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: TimeInterval(minutes * 60), repeats: false)
-        center.add(UNNotificationRequest(identifier: Self.snoozeID, content: content, trigger: trigger))
+
+        let previous = rebuildTask
+        let task = Task {
+            await previous?.value
+            registerCategories()
+            // The delay starts when the request is submitted and survives time zone changes.
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = .gmt
+            let date = Date(timeIntervalSinceReferenceDate: (Date.now.timeIntervalSinceReferenceDate + seconds).rounded(.up))
+            var components = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+            components.calendar = calendar
+            components.timeZone = .gmt
+            let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
+            // Tray cleanup can still be removing the previous delivered notification.
+            let request = UNNotificationRequest(identifier: id + "-" + logID, content: content, trigger: trigger)
+            do {
+                try await center.add(request)
+            } catch {
+                Self.logger.error("Could not schedule \(id, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            }
+            guard Self.isAuthorized(await authorizationStatus()) else {
+                await ReminderLiveActivity.endAll()
+                return
+            }
+            var pending = await center.pendingNotificationRequests()
+            if pending.contains(where: { $0.identifier == request.identifier }) {
+                let replaced = Set(pending.map(\.identifier).filter {
+                    $0 != request.identifier && ReminderTray.matchesOneOff($0, kind: id)
+                })
+                if !replaced.isEmpty { center.removePendingNotificationRequests(withIdentifiers: Array(replaced)) }
+                pending.removeAll { replaced.contains($0.identifier) }
+            }
+            await reconcileLiveActivity(with: pending, store: WaterStore.shared)
+        }
+        rebuildTask = task
+        await task.value
+    }
+
+    private static func isOneOff(_ request: UNNotificationRequest) -> Bool {
+        #if DEBUG
+        if isDebugRequest(request) { return true }
+        #endif
+        return ReminderTray.matchesOneOff(request.identifier, kind: snoozeID)
+    }
+
+    #if DEBUG
+    private static func isDebugRequest(_ request: UNNotificationRequest) -> Bool {
+        ReminderTray.matchesOneOff(request.identifier, kind: debugID)
+    }
+    #endif
+
+    static func shouldPresent(_ request: UNNotificationRequest, at date: Date, store: WaterStore) -> Bool {
+        #if DEBUG
+        if isDebugRequest(request) { return true }
+        #endif
+        let r = store.settings.reminders
+        let cal = Calendar.current
+        let time = cal.dateComponents([.hour, .minute], from: date)
+        guard let hour = time.hour, hour >= r.startHour else { return false }
+        let withinHours = hour < r.endHour || (hour == r.endHour && time.minute == 0)
+        return withinHours && (!cal.isDateInToday(date) || store.remainingToday > 0)
+    }
+
+    static func logID(in request: UNNotificationRequest) -> UUID? {
+        (request.content.userInfo[logIDKey] as? String).flatMap { UUID(uuidString: $0) }
+    }
+
+    /// Shared by the notification and Live Activity actions. They use the same ID so a retry logs once.
+    func logReminder(_ amountML: Int, id: UUID?) async {
+        WaterStore.shared.log(amountML, source: .reminder, id: id ?? UUID())
+        await ReminderLiveActivity.endPresented(logID: id)
+        await ReminderTray.clearAfterDrink()
+        await flush()
     }
 
     /// Fire times for one day, e.g. 08:00, 11:00, 14:00, 17:00, 20:00.
