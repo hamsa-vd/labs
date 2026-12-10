@@ -77,11 +77,13 @@ Nothing here costs more than what you already pay (the Apple Developer Program, 
 > • A healthy range, not just a target: Gulp gently warns you if you go well past it
 > • Goes up on hot days (Apple Weather) and after workouts (Apple Health)
 > • Or set your own
+> • Tap ? next to any number to see how Gulp worked it out, with your own figures
 >
 > REMINDERS THAT HELP, NOT NAG
 > • Every 3 hours by default, each telling you exactly how much to drink
 > • Mark done, type a different amount or snooze, straight from the notification
 > • Smart timing skips a reminder right after you drink and goes easy before bed
+> • On iOS 26, each reminder also shows in the Dynamic Island and on the Lock Screen, with a Done button
 > • Optional AI-written messages, so reminders never get stale
 >
 > NEVER BORING
@@ -105,6 +107,7 @@ Nothing here costs more than what you already pay (the Apple Developer Program, 
 > Also new:
 > • Gulp says hello with a little hide-and-seek when you open the app
 > • On iOS 26, reminders also pop up in the Dynamic Island and on the Lock Screen for a couple of minutes. Tap Done to log your drink, or tap the whale to pick another amount
+> • Tap ? next to your goal, daily max or reminder amount to see exactly how Gulp worked it out
 > • Only your latest reminder stays in Notification Center, and a missed one carries into the next
 > • Gulp lets you know when a newer version is on the App Store
 
@@ -139,6 +142,7 @@ These answers match `Shared/PrivacyInfo.xcprivacy`.
 >
 > Siri: say “Record water in Gulp”, “Record 500 ml of water”, “I drank 500 ml of water” or “Record a custom amount of water”.
 > Reminders: long-press a reminder notification for Done / different amount / snooze.
+> Live Activity (iOS 26 and later): each reminder also appears in the Dynamic Island and on the Lock Screen for two minutes. Done logs the suggested amount; tapping elsewhere opens Gulp's Add water sheet. Settings → Reminders → Schedule → Show in Dynamic Island turns it off.
 > Game: on the Today tab, tap the whale three times, then tap “Play a game?” to open Deepglow, an offline dive game. Drag to swim, flick to dart, tap to glow. The ✕ at the top right returns to Today. Nothing is bought or unlocked.
 > Apple Health: optional. Saves drinks as Dietary Water and reads exercise minutes, height and weight to adjust the goal.
 
