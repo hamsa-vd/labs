@@ -660,7 +660,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         subscription = model.$remaining.combineLatest(model.$running).sink { [weak self] state in
             guard let self else { return }
             let (remaining, running) = state
-            self.stopwatchActivity.update(running: self.model.mode == .stopwatch && running,
+            self.stopwatchActivity.update(running: running,
                                           enabled: self.stopwatchActivityEnabled)
             self.numbers.tint = self.model.mode == .stopwatch ? .neutral
                 : TimerTint.current(remaining: remaining, duration: self.model.duration)
@@ -827,14 +827,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         showTime.target = self
         showTime.state = showingCurrentTime ? .on : .off
         menu.addItem(showTime)
-        let activity = NSMenuItem(title: "Stopwatch activity", action: nil, keyEquivalent: "")
-        let activityMenu = NSMenu(title: "Stopwatch activity")
+        let activity = NSMenuItem(title: "Mouse activity", action: nil, keyEquivalent: "")
+        let activityMenu = NSMenu(title: "Mouse activity")
         let toggleActivity = NSMenuItem(title: "Mouse activity once a minute",
             action: #selector(toggleStopwatchActivity), keyEquivalent: "")
         toggleActivity.target = self
         toggleActivity.state = stopwatchActivityEnabled ? .on : .off
         activityMenu.addItem(toggleActivity)
-        let note = NSMenuItem(title: "Only while the stopwatch is running and you’re idle", action: nil, keyEquivalent: "")
+        let note = NSMenuItem(title: "Only while a timer or stopwatch is running and you’re idle", action: nil, keyEquivalent: "")
         note.isEnabled = false
         activityMenu.addItem(note)
         if !stopwatchActivity.hasPermission {
@@ -855,7 +855,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func toggleStopwatchActivity() {
         stopwatchActivityEnabled.toggle()
         UserDefaults.standard.set(stopwatchActivityEnabled, forKey: "stopwatchActivityEnabled")
-        stopwatchActivity.update(running: model.mode == .stopwatch && model.running, enabled: stopwatchActivityEnabled)
+        stopwatchActivity.update(running: model.running, enabled: stopwatchActivityEnabled)
     }
 
     @objc private func allowStopwatchActivity() { stopwatchActivity.requestPermission() }

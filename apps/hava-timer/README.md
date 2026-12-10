@@ -42,8 +42,8 @@ Timer and stopwatch use wall-clock dates, catch up after sleep, and are affected
 
 Apple Clock timer mirroring is not implemented. The app runs its own timer and stopwatch.
 
-## Stopwatch mouse activity
+## Mouse activity
 
-The Stopwatch activity submenu enables a one-point mouse movement and immediate return once a minute while the stopwatch is running. This preference starts enabled. macOS input-control permission is required: click Allow mouse activity… in that submenu and approve the app in System Settings if prompted. The app does not request access automatically or grant it itself.
+The Mouse activity submenu enables a one-point mouse movement and immediate return once a minute while a timer or stopwatch is running. A 5-minute timer keeps it going for those 5 minutes and stops when the timer reaches zero. This preference starts enabled. macOS input-control permission is required: click Allow mouse activity… in that submenu and approve the app in System Settings if prompted. The app does not request access automatically or grant it itself.
 
-Pulses are skipped when input has occurred in the preceding 55 seconds, while mouse buttons or modifier keys are held, while the main display sleeps, or when the login/screen-saver app is foreground. Pause, Stop, switching modes and Quit cancel the activity timer. No keystrokes or clicks are generated. The events are synthetic; Teams may ignore them and its presence can also follow calendars, calls, locks and other devices. This feature does not guarantee Available status or unlock the Mac. Disable the checkbox to use a stopwatch without mouse activity.
+Pulses are skipped when input has occurred in the preceding 55 seconds, while mouse buttons or modifier keys are held, while the main display sleeps, or when the login/screen-saver app is foreground. Pause, Stop, a timer reaching zero, switching to Hava Clock and Quit cancel the activity timer. No keystrokes or clicks are generated. The events are synthetic; Teams may ignore them and its presence can also follow calendars, calls, locks and other devices. This feature does not guarantee Available status or unlock the Mac. Disable the checkbox to use timers and stopwatches without mouse activity.
